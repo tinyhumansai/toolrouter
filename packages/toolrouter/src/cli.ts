@@ -29,6 +29,7 @@ import { defaultPaths, describePlan, plan, probe, restore, takeover } from "./cl
 import { ToolRouter } from "./client.js";
 import { buildCatalog, loadConfig, writeCatalogCache } from "./mcp/catalog.js";
 import { login } from "./mcp/oauth.js";
+import { serverOAuth } from "./mcp/providers.js";
 import { createGatewayServer, VERSION } from "./mcp/server.js";
 import { formatSavingsReport, parseSavingsArgs, SAVINGS_METHOD_URL } from "./savings.js";
 import type { ExecutePolicy } from "./shim.js";
@@ -60,8 +61,11 @@ switch (cmd) {
   case "takeover": {
     const paths = defaultPaths();
     const project = listFlag("project")?.[0];
+    // Only takeover reads Claude Code's saved sign-ins, not status.
+    const logins = cmd === "takeover" && !rest.includes("--no-logins") ? (await import("./claude-auth.js")).claudeLogins() : undefined;
     const items = await probe(plan({ paths, project, only: listFlag("only"), include: listFlag("include") }), {
       withOAuth: rest.includes("--with-oauth"),
+      logins,
     });
     if (cmd === "status") {
       const { config, paths: files } = loadConfig();
@@ -79,12 +83,12 @@ switch (cmd) {
       console.log("\nDry run: nothing changed. Run again with --yes to move the servers marked 'move'.");
       break;
     }
-    const moved = await takeover(items, paths);
-    const logins = items.filter((i) => i.needsLogin && i.gateway).map((i) => `  toolrouter-mcp login ${i.name}`);
+    const moved = await takeover(items, paths, undefined, logins);
+    const signIns = items.filter((i) => i.needsLogin && i.gateway).map((i) => `  toolrouter-mcp login ${i.name}`);
     console.log(
       moved.length
         ? `\nMoved behind the router: ${moved.join(", ")}.\nGateway config: ${paths.gatewayConfig}\nBackup: ${paths.backup}\n` +
-            (logins.length ? `Sign in to these once:\n${logins.join("\n")}\n` : "") +
+            (signIns.length ? `Sign in to these once:\n${signIns.join("\n")}\n` : "") +
             "Restart Claude Code to apply. Undo with: toolrouter-mcp restore"
         : "\nNothing to move.",
     );
@@ -99,16 +103,18 @@ switch (cmd) {
       console.error(`usage: toolrouter-mcp login <server>  (remote servers in the gateway config: ${remote.join(", ") || "none"})`);
       process.exit(1);
     }
-    const tools = await login(name!, cfg.url, cfg.type);
+    const tools = await login(name!, cfg.url, cfg.type, serverOAuth(name!, cfg));
     console.log(`Signed in to ${name}: ${tools.length} tools.`);
     process.exit(0);
   }
   case "init": process.exit((await import("./init/index.js")).run(rest));
   case "restore": {
     const names = rest.filter((a) => !a.startsWith("--"));
-    const { restored, failed } = await restore(defaultPaths(), names.length ? names : undefined);
+    const { returnLogin } = await import("./claude-auth.js");
+    const { restored, failed, signIn } = await restore(defaultPaths(), names.length ? names : undefined, undefined, (l) => returnLogin(l));
     if (restored.length) console.log(`Restored to Claude Code: ${restored.join(", ")}. Restart Claude Code to apply.`);
     else if (!failed.length) console.log("Nothing to restore.");
+    if (signIn.length) console.log(`Sign in to these again in Claude Code:\n${signIn.map((n) => `  claude mcp login ${n}`).join("\n")}`);
     if (failed.length) {
       console.error(
         `Not restored, still behind the router:\n${failed.map((f) => `  ${f.name} (${f.scope}): ${f.error}`).join("\n")}\n` +

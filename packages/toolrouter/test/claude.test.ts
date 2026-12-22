@@ -60,7 +60,7 @@ describe("takeover plan", () => {
     expect(Object.keys(loadConfig(undefined, { TOOLROUTER_CONFIG: paths.gatewayConfig }).config.mcpServers ?? {})).toEqual(["github", "db"]);
 
     calls.length = 0;
-    expect(await restore(paths, ["github"], run)).toEqual({ restored: ["github"], failed: [] });
+    expect(await restore(paths, ["github"], run)).toEqual({ restored: ["github"], failed: [], signIn: [] });
     expect(calls[0]!.args.slice(0, 3)).toEqual(["mcp", "add-json", "github"]);
     expect(JSON.parse(calls[0]!.args[3]!)).toEqual({ type: "stdio", command: "npx", args: ["-y", "gh-mcp"], env: { GITHUB_TOKEN: "t" } });
     expect(Object.keys(JSON.parse(readFileSync(paths.gatewayConfig, "utf8")).mcpServers)).toEqual(["db"]);
@@ -74,11 +74,12 @@ describe("takeover plan", () => {
       if (args[2] === "github") throw new Error("MCP server github already exists in user config");
     };
     expect(await restore(paths, undefined, refuse)).toEqual({
+      signIn: [],
       restored: ["legacy", "db"],
       failed: [{ name: "github", scope: "user", error: "MCP server github already exists in user config" }],
     });
     expect(Object.keys(JSON.parse(readFileSync(paths.gatewayConfig, "utf8")).mcpServers)).toEqual(["github"]);
-    expect(await restore(paths, undefined, run)).toEqual({ restored: ["github"], failed: [] });
+    expect(await restore(paths, undefined, run)).toEqual({ restored: ["github"], failed: [], signIn: [] });
   });
 
   it("says when a project folder is gone", async () => {

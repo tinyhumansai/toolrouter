@@ -25,11 +25,17 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { ExecutePolicy } from "../shim.js";
 import type { Scope, Tool } from "../types.js";
+import type { OAuthPreset } from "./oauth.js";
+import { serverOAuth } from "./providers.js";
 
 export type ServerConfig =
   | { command: string; args?: string[]; env?: Record<string, string>; cwd?: string; disabled?: boolean }
-  /** `oauth`: sign in with `toolrouter-mcp login <name>`; tokens in `~/.config/toolrouter/auth/`. */
-  | { url: string; type?: "http" | "sse"; headers?: Record<string, string>; oauth?: boolean; disabled?: boolean };
+  /**
+   * `oauth`: sign in with `toolrouter-mcp login <name>`; tokens in `~/.config/toolrouter/auth/`.
+   * `true` registers a client with the server, or uses the built-in one (`providers.ts`) where it cannot;
+   * an object uses one you created.
+   */
+  | { url: string; type?: "http" | "sse"; headers?: Record<string, string>; oauth?: boolean | OAuthPreset; disabled?: boolean };
 
 export interface GatewayConfig {
   mcpServers?: Record<string, ServerConfig>;
@@ -191,7 +197,10 @@ export async function connectServer(name: string, cfg: ServerConfig): Promise<Mc
       }),
     );
   } else {
-    const authProvider = cfg.oauth ? new (await import("./oauth.js")).FileOAuthProvider(name) : undefined;
+    const preset = serverOAuth(name, cfg);
+    const authProvider = cfg.oauth ? new (await import("./oauth.js")).FileOAuthProvider(name, undefined, undefined, preset) : undefined;
+    // Google's servers list their tools without a sign-in: do not offer tools that every call would refuse.
+    if (preset && !authProvider?.tokens()) throw new Error(`not signed in to "${name}": run \`toolrouter-mcp login ${name}\``);
     const init = { requestInit: { headers: cfg.headers ?? {} }, authProvider };
     if (cfg.type === "sse") {
       const { SSEClientTransport } = await import("@modelcontextprotocol/sdk/client/sse.js");

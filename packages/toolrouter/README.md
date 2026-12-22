@@ -250,6 +250,19 @@ few keys. `${VAR}` and `${VAR:-default}` are filled in from the environment.
   OAuth: run `toolrouter-mcp login <name>` once (tokens in
   `~/.config/toolrouter/auth/`, mode 600). A server that fails to connect is
   skipped and reported on stderr and in the tool answers.
+- Google's servers (Gmail, Calendar, Drive) cannot register a client for the
+  gateway. Create an OAuth client of type "Desktop app" in Google Cloud, set
+  `TOOLROUTER_GOOGLE_CLIENT_ID` and `TOOLROUTER_GOOGLE_CLIENT_SECRET`, and use
+  `"oauth": true` as usual:
+
+  ```json
+  "gmail": { "url": "https://gmailmcp.googleapis.com/mcp/v1", "oauth": true }
+  ```
+
+  For any other server like that, or to ask for fewer permissions, give the
+  client in the config: `"oauth": { "clientId": "…", "clientSecret": "…",
+  "authParams": { "scope": "…" } }`. `authParams` are set on the sign-in URL.
+  The redirect is `http://127.0.0.1:8977/callback` (`TOOLROUTER_OAUTH_PORT`).
 - `tools`: extra tools to route over that the gateway cannot run. Calls to them
   come back as proposed calls for the host.
 - `execute`: `reads` (default), `all` or `none`. `TOOLROUTER_EXECUTE`
@@ -289,8 +302,17 @@ with `claude mcp add-json`.
   except a stdio server whose command is not installed: it stays.
 - An **HTTP server without headers** is probed. If it answers without
   credentials, it moves. If it asks for OAuth (401), it moves only with
-  `--with-oauth`, and you then run `login` for it: Claude Code's tokens stay in
-  its own credential store. If it can't be reached, it stays.
+  `--with-oauth`, and you then run `login` for it. If it can't be reached, it
+  stays.
+- A server **Claude Code is signed in to** moves with that sign-in, so there is
+  nothing to do afterwards. `takeover` reads it from Claude Code's store on this
+  machine (the macOS keychain, or `~/.claude/.credentials.json`) and saves it in
+  `~/.config/toolrouter/auth/` (mode 600); it is sent only to that service.
+  Claude Code's copy goes when the server is removed; `restore` puts the sign-in
+  back and deletes the gateway's, or says when you must sign in again. Close other Claude Code sessions first: one still running can
+  renew the token and leave the gateway's copy void. `--no-logins` leaves saved
+  sign-ins alone. This includes Google's servers, signed in to with a client of
+  your own (`claude mcp add --client-id …`).
 - **claude.ai connectors** and other plugins' servers are not in
   `~/.claude.json` and are never touched.
 

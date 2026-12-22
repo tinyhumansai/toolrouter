@@ -9,11 +9,12 @@
  * is kept, as it was, in `takeover.json` beside the config, so `restore` can
  * put it back with `claude mcp add-json`.
  *
- * An HTTP server with no static headers is probed (`probe`): one that answers
+ * A server Claude Code is signed in to moves with that sign-in (`claude-auth.ts`), unless the
+ * caller gives no `logins`. Any other HTTP server with no static headers is probed (`probe`): one that answers
  * without sign-in moves as is; one that asks for OAuth sign-in moves only with
  * `withOAuth` (or when named in `include`), marked `oauth: true`, and needs
- * `toolrouter-mcp login <name>` once, since Claude Code's tokens stay in its
- * own credential store; one that cannot be reached stays. So does a stdio
+ * `toolrouter-mcp login <name>` once; one that cannot be reached stays. Google's servers look
+ * open but refuse every call, so they are known by address, not by the probe. So does a stdio
  * server whose command is not installed.
  * claude.ai connectors and plugin servers are not in `~/.claude.json` and are
  * never touched.
@@ -23,6 +24,9 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import type { GatewayConfig, ServerConfig } from "./mcp/catalog.js";
+import type { LoginFinder } from "./claude-auth.js";
+import { forgetLogin, importLogin, readLogin, type StoredLogin } from "./mcp/oauth.js";
+import { missingClient, needsPresetClient } from "./mcp/providers.js";
 
 export type Scope = "user" | "local";
 
@@ -50,6 +54,8 @@ export interface PlanItem {
   unprobed?: boolean;
   /** It needs `toolrouter-mcp login <name>` once moved. */
   needsLogin?: boolean;
+  /** Claude Code's saved sign-in moves with it. */
+  movesLogin?: boolean;
 }
 
 export interface Paths {
@@ -74,7 +80,7 @@ function isGateway(name: string, e: ClaudeServer): boolean {
 }
 
 /** What the gateway would run for a Claude Code entry, or why it cannot. */
-export function toGateway(name: string, e: ClaudeServer, include: string[] = []): { gateway?: ServerConfig; skip?: string; unprobed?: boolean } {
+export function toGateway(name: string, e: ClaudeServer, include: string[] = []): Pick<PlanItem, "gateway" | "skip" | "unprobed" | "needsLogin"> {
   if (isGateway(name, e)) return { skip: "the tool router itself" };
   const type = e.type ?? (e.command ? "stdio" : e.url ? "http" : undefined);
   if (type === "stdio" && e.command) {
@@ -84,9 +90,16 @@ export function toGateway(name: string, e: ClaudeServer, include: string[] = [])
     const headers = e.headers && Object.keys(e.headers).length ? e.headers : undefined;
     const gateway: ServerConfig = { url: e.url, ...(type === "sse" ? { type: "sse" as const } : {}), ...(headers ? { headers } : {}) };
     if (!headers && !include.includes(name)) return { gateway, unprobed: true, skip: "not probed yet: it may need an OAuth sign-in" };
+    if (!headers && needsPresetClient(e.url)) return signIn(gateway);
     return { gateway };
   }
   return { skip: `transport ${type ?? "unknown"} is not supported by the gateway` };
+}
+
+/** Move a server that needs a sign-in, unless there is no client to sign in with. */
+function signIn(gateway: ServerConfig): Pick<PlanItem, "gateway" | "skip" | "needsLogin"> {
+  const missing = "url" in gateway ? missingClient(gateway.url) : undefined;
+  return missing ? { skip: missing } : { gateway: { ...gateway, oauth: true } as ServerConfig, needsLogin: true };
 }
 
 /** The servers in Claude Code's config, and what takeover would do with each. */
@@ -147,19 +160,23 @@ function commandMissing(g: ServerConfig, env: NodeJS.ProcessEnv = process.env): 
  * Probe the unprobed items (in parallel) and settle each: `open` moves; `oauth` moves with
  * `withOAuth` (or when named in `include`, already settled) marked `oauth: true`; else it stays.
  */
-export async function probe(items: PlanItem[], opts: { withOAuth?: boolean; prober?: Prober } = {}): Promise<PlanItem[]> {
+export async function probe(items: PlanItem[], opts: { withOAuth?: boolean; prober?: Prober; logins?: LoginFinder } = {}): Promise<PlanItem[]> {
   const prober = opts.prober ?? probeServer;
   return Promise.all(
     items.map(async (i): Promise<PlanItem> => {
       if (i.gateway && commandMissing(i.gateway)) return { ...i, gateway: undefined, skip: `its command was not found: ${i.entry.command}` };
-      if (!i.unprobed || !i.gateway) return i;
+      if (!i.gateway) return i;
       const { unprobed: _u, skip: _s, ...rest } = i;
-      const r = await prober(i.gateway).catch((): ProbeResult => "unreachable");
+      if (opts.logins && "url" in i.gateway && !i.gateway.headers && opts.logins(i.name, i.gateway.url)) {
+        return { ...rest, gateway: { ...i.gateway, oauth: true }, movesLogin: true };
+      }
+      if (!i.unprobed) return i;
+      const known = "url" in i.gateway && needsPresetClient(i.gateway.url);
+      const r = known ? "oauth" : await prober(i.gateway).catch((): ProbeResult => "unreachable");
       if (r === "open") return rest;
       if (r === "unreachable") return { ...rest, gateway: undefined, skip: "could not reach it without Claude Code's credentials" };
-      const gateway = { ...i.gateway, oauth: true } as ServerConfig;
       return opts.withOAuth
-        ? { ...rest, gateway, needsLogin: true }
+        ? { ...rest, gateway: undefined, ...signIn(i.gateway) }
         : { ...rest, gateway: undefined, skip: "needs an OAuth sign-in: move it with --with-oauth, then run toolrouter-mcp login " + i.name };
     }),
   );
@@ -196,7 +213,7 @@ function writePrivate(path: string, value: unknown): void {
  * Move the movable items: write them to the gateway config and the backup
  * first, then remove each from Claude Code. Returns the names moved.
  */
-export async function takeover(items: PlanItem[], paths: Paths, run: ClaudeRunner = runClaude): Promise<string[]> {
+export async function takeover(items: PlanItem[], paths: Paths, run: ClaudeRunner = runClaude, logins?: LoginFinder, authDir?: string): Promise<string[]> {
   const movable = items.filter((i) => i.gateway && !i.unprobed);
   if (!movable.length) return [];
   const gw = readJson<GatewayConfig>(paths.gatewayConfig, {});
@@ -216,6 +233,12 @@ export async function takeover(items: PlanItem[], paths: Paths, run: ClaudeRunne
   writePrivate(paths.backup, backup);
   const moved: string[] = [];
   for (const i of movable) {
+    // Before the removal, which deletes Claude Code's copy.
+    if (i.movesLogin && "url" in i.gateway!) {
+      const found = logins?.(i.name, i.gateway.url);
+      if (found) importLogin(names.get(i)!, found, authDir);
+      else i.needsLogin = true;
+    }
     await run(["mcp", "remove", i.name, "-s", i.scope], i.project);
     moved.push(names.get(i)!);
   }
@@ -226,15 +249,18 @@ export interface RestoreResult {
   restored: string[];
   /** Servers Claude Code did not take back. They stay behind the router and in the backup. */
   failed: Array<{ name: string; scope: Scope; error: string }>;
+  /** Restored, but its sign-in could not go back: sign in again in Claude Code. */
+  signIn: string[];
 }
 
-/** Put moved servers back into Claude Code (all, or those named) and out of the gateway config. One failure does not stop the rest. */
-export async function restore(paths: Paths, only?: string[], run: ClaudeRunner = runClaude): Promise<RestoreResult> {
+/** Put moved servers back into Claude Code (all, or those named) and out of the gateway config, with its sign-in (`giveBack`). One failure does not stop the rest. */
+export async function restore(paths: Paths, only?: string[], run: ClaudeRunner = runClaude, giveBack?: (login: StoredLogin) => boolean, authDir?: string): Promise<RestoreResult> {
   const backup = readJson<Backup>(paths.backup, { moved: [] });
   const gw = readJson<GatewayConfig>(paths.gatewayConfig, {});
   const back = backup.moved.filter((m) => !only || only.includes(m.name) || only.includes(m.gatewayName));
   const restored: string[] = [];
   const failed: RestoreResult["failed"] = [];
+  const signIn: string[] = [];
   for (const m of back) {
     try {
       await run(["mcp", "add-json", m.name, JSON.stringify(m.entry), "-s", m.scope], m.project);
@@ -245,11 +271,17 @@ export async function restore(paths: Paths, only?: string[], run: ClaudeRunner =
     if (gw.mcpServers) delete gw.mcpServers[m.gatewayName];
     backup.moved = backup.moved.filter((x) => x !== m);
     restored.push(m.name);
+    // After add-json, which Claude Code needs first; then the gateway keeps no copy.
+    const login = readLogin(m.gatewayName, authDir);
+    if (login) {
+      if (!giveBack?.(login)) signIn.push(m.name);
+      forgetLogin(m.gatewayName, authDir);
+    }
     // Saved after each one, so a failure part-way leaves both files true.
     writePrivate(paths.gatewayConfig, gw);
     writePrivate(paths.backup, backup);
   }
-  return { restored, failed };
+  return { restored, failed, signIn };
 }
 
 /** One line per item, for the CLI. */
@@ -258,7 +290,7 @@ export function describePlan(items: PlanItem[]): string {
   return items
     .map((i) => {
       const verb = i.gateway && !i.unprobed ? "move" : "keep";
-      const note = i.skip ?? (i.needsLogin ? `then sign in: toolrouter-mcp login ${i.name}` : "");
+      const note = i.skip ?? (i.movesLogin ? "with Claude Code's sign-in" : i.needsLogin ? `then sign in: toolrouter-mcp login ${i.name}` : "");
       return `${verb}  ${i.name} (${i.scope}${i.project ? ` ${i.project}` : ""})${note ? `: ${note}` : ""}`;
     })
     .join("\n");
