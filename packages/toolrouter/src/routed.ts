@@ -12,6 +12,7 @@ import {
   type RouteRequest,
   type Tool,
 } from "./index.js";
+import { localNow } from "./time.js";
 
 /** A tool the model no longer sees: the router's view of it plus how to run it. */
 export interface HiddenTool {
@@ -150,7 +151,7 @@ export class RoutedToolset {
     const req: Record<string, unknown> = {
       task,
       ...(context ? { context } : {}),
-      now: new Date().toISOString(),
+      now: localNow(),
       ...(this.opts.k ? { options: { k: this.opts.k } } : {}),
       baseline: {
         client: this.clientName,

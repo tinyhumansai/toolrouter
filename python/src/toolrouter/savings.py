@@ -17,7 +17,7 @@ import inspect
 import json
 import typing
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional
 
 from .client import Decision, RouterSession, ToolRouter
@@ -262,7 +262,7 @@ class RoutedToolset:
 
     def route(self, task: str, context: Optional[str] = None) -> str:
         d: Decision = self.session.route(
-            task, context=context, now=datetime.now(timezone.utc).isoformat(),
+            task, context=context, now=datetime.now().astimezone().isoformat(timespec="seconds"),
             options={"k": self.k} if self.k else None, baseline=self.baseline())
         counts = d.decision != "agent"
         sv = d.savings or {}

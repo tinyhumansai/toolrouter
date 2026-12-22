@@ -1,7 +1,9 @@
 import json
 import os
 import sys
+import time
 import unittest
+from datetime import datetime
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
@@ -48,6 +50,20 @@ class CoreTests(unittest.TestCase):
         t = FakeTransport()
         ToolRouter(base_url="http://r.test", transport=t, headers={"User-Agent": "mine/1"}).savings()
         self.assertEqual(t.calls[0]["headers"]["User-Agent"], "mine/1")
+
+    @unittest.skipUnless(hasattr(time, "tzset"), "needs time.tzset")
+    def test_the_clock_sent_is_local_time_with_its_offset(self):
+        def restore(tz=os.environ.get("TZ")):
+            os.environ.pop("TZ", None) if tz is None else os.environ.update(TZ=tz)
+            time.tzset()
+        self.addCleanup(restore)
+        os.environ["TZ"] = "Asia/Kolkata"
+        time.tzset()
+        ts, t, _ = toolset({"decision": "agent", "tools": []})
+        ts.route("what is on tomorrow")
+        now = next(c["body"]["now"] for c in t.calls if c["path"].endswith("/route"))
+        self.assertTrue(now.endswith("+05:30"), now)
+        self.assertLess(abs(datetime.fromisoformat(now).timestamp() - time.time()), 5)
 
     def test_route_runs_chosen_tool_and_tallies(self):
         ts, t, ran = toolset({"decision": "call", "tool": "get_weather", "args": {"city": "Paris"}, "kind": "read"})

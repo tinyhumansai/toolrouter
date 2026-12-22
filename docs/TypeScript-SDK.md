@@ -46,7 +46,7 @@ const { session_id } = await router.createSession({
 
 const d = await router.route(session_id, {
   task: "email bob@example.com that the deck is ready",
-  now: new Date().toISOString(),
+  now: "2026-12-21T10:00:00+05:30", // the user's local time with its offset, for "tomorrow" and the like
 });
 // d.decision: "call" (d.tool, d.args) | "clarify" (d.question) | "agent" (d.tools)
 // d.savings: what this answer saved, see below
