@@ -13,7 +13,7 @@
  * you create yourself: `"oauth": { "clientId": "…", "clientSecret": "…" }`.
  */
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -42,6 +42,24 @@ interface Stored {
 export interface StoredLogin {
   client: { client_id: string; client_secret?: string; redirect_uris: string[] };
   tokens: OAuthTokens;
+  /** Claude Code's own record of it, without the tokens, for `restore`. */
+  claude?: { key: string; entry: Record<string, unknown> };
+}
+
+/** A server's saved sign-in, and when it was saved. */
+export function readLogin(server: string, dir?: string): (StoredLogin & { savedAt: number }) | undefined {
+  const file = authFile(server, dir);
+  if (!existsSync(file)) return undefined;
+  try {
+    return { ...(JSON.parse(readFileSync(file, "utf8")) as StoredLogin), savedAt: statSync(file).mtimeMs };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Delete a server's saved sign-in. */
+export function forgetLogin(server: string, dir?: string): void {
+  rmSync(authFile(server, dir), { force: true });
 }
 
 /** Save a sign-in for a server, as if `login` had made it. */

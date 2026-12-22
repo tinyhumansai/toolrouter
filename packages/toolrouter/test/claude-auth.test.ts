@@ -2,8 +2,8 @@ import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { findLogin, keychainService, type LoginFinder } from "../src/claude-auth.js";
-import { describePlan, plan, probe, takeover } from "../src/claude.js";
+import { findLogin, keychainService, type CredentialStore, type LoginFinder, returnLogin } from "../src/claude-auth.js";
+import { describePlan, plan, probe, restore, takeover } from "../src/claude.js";
 import { FileOAuthProvider } from "../src/mcp/oauth.js";
 import { serverOAuth } from "../src/mcp/providers.js";
 
@@ -93,5 +93,68 @@ describe("takeover with a saved sign-in", () => {
     await takeover(await probe(items, { prober, logins }), paths, async () => {}, logins, auth);
     expect(new FileOAuthProvider("ex", undefined, auth).clientInformation()?.client_id).toBe("cid");
     expect(new FileOAuthProvider("ex", () => {}, auth).clientInformation()).toBeUndefined();
+  });
+});
+
+describe("restore gives the sign-in back", () => {
+  const others = { claudeAiOauth: { accessToken: "account" }, mcpOAuth: { "other|1": { serverName: "other", accessToken: "o" } } };
+  const memory = (text: string | undefined) => {
+    const s = { text, writes: 0, read: () => s.text, write: (t: string) => void ((s.text = t), s.writes++) };
+    return s satisfies CredentialStore;
+  };
+  const moved = (e: object = {}) => ({ ...findLogin(creds(e), "ex", URL_, NOW)!, savedAt: NOW });
+
+  it("puts it back with the tokens the gateway has now, and leaves every other sign-in as it was", () => {
+    const store = memory(JSON.stringify(others));
+    const l = moved({ clientSecret: "shh" });
+    l.tokens = { ...l.tokens, access_token: "newer", refresh_token: "newer-ref", expires_in: 100 };
+    expect(returnLogin(l, store)).toBe(true);
+    const after = JSON.parse(store.text!);
+    expect(after.claudeAiOauth).toEqual(others.claudeAiOauth);
+    expect(after.mcpOAuth["other|1"]).toEqual(others.mcpOAuth["other|1"]);
+    expect(after.mcpOAuth["ex|abc"]).toEqual({ ...entry, clientSecret: "shh", accessToken: "newer", refreshToken: "newer-ref", expiresAt: NOW + 100_000 });
+    expect(after.mcpOAuthClientConfig).toEqual({ "ex|abc": { clientSecret: "shh" } });
+  });
+
+  it("writes nothing when the store is missing or unreadable, or the tokens are another client's", () => {
+    for (const t of [undefined, "", "not json", "[]"]) {
+      const s = memory(t);
+      expect(returnLogin(moved(), s)).toBe(false);
+      expect(s.writes).toBe(0);
+    }
+    const s = memory(JSON.stringify(others));
+    expect(returnLogin({ ...moved(), client: { client_id: "gateway", redirect_uris: [] } }, s)).toBe(false);
+    expect(returnLogin({ ...moved(), claude: undefined }, s)).toBe(false);
+    expect(s.writes).toBe(0);
+  });
+
+  it("keeps a newer sign-in made in Claude Code", () => {
+    const s = memory(JSON.stringify(creds({ accessToken: "fresh" })));
+    expect(returnLogin(moved(), s)).toBe(true);
+    expect(s.writes).toBe(0);
+  });
+
+  it("does not write over a change made meanwhile, and undoes a write that did not come out right", () => {
+    let n = 0;
+    const racing = { read: () => JSON.stringify({ ...others, n: n++ }), write: () => expect.unreachable() };
+    expect(returnLogin(moved(), racing)).toBe(false);
+    const s = memory(JSON.stringify(others));
+    let first = true;
+    const broken = { read: s.read, write: (t: string) => { s.text = first ? t.slice(0, 40) : t; first = false; } };
+    expect(returnLogin(moved(), broken)).toBe(false);
+    expect(s.text).toBe(JSON.stringify(others));
+  });
+
+  it("leaves no copy behind the gateway, and says when a new sign-in is needed", async () => {
+    for (const ok of [true, false]) {
+      const dir = mkdtempSync(join(tmpdir(), "tr-back-"));
+      const paths = { claudeJson: join(dir, "claude.json"), gatewayConfig: join(dir, "config.json"), backup: join(dir, "takeover.json") };
+      writeFileSync(paths.claudeJson, JSON.stringify({ mcpServers: { ex: { type: "http", url: URL_ } } }));
+      const logins: LoginFinder = (n, u) => findLogin(creds({}), n, u, NOW);
+      await takeover(await probe(plan({ paths, project: dir }), { logins }), paths, async () => {}, logins, dir);
+      const r = await restore(paths, undefined, async () => {}, () => ok, dir);
+      expect(r).toEqual({ restored: ["ex"], failed: [], signIn: ok ? [] : ["ex"] });
+      expect(existsSync(join(dir, "ex.json"))).toBe(false);
+    }
   });
 });

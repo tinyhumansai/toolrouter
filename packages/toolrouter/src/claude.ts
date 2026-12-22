@@ -25,7 +25,7 @@ import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import type { GatewayConfig, ServerConfig } from "./mcp/catalog.js";
 import type { LoginFinder } from "./claude-auth.js";
-import { importLogin } from "./mcp/oauth.js";
+import { forgetLogin, importLogin, readLogin, type StoredLogin } from "./mcp/oauth.js";
 import { missingClient, needsPresetClient } from "./mcp/providers.js";
 
 export type Scope = "user" | "local";
@@ -249,15 +249,18 @@ export interface RestoreResult {
   restored: string[];
   /** Servers Claude Code did not take back. They stay behind the router and in the backup. */
   failed: Array<{ name: string; scope: Scope; error: string }>;
+  /** Restored, but its sign-in could not go back: sign in again in Claude Code. */
+  signIn: string[];
 }
 
-/** Put moved servers back into Claude Code (all, or those named) and out of the gateway config. One failure does not stop the rest. */
-export async function restore(paths: Paths, only?: string[], run: ClaudeRunner = runClaude): Promise<RestoreResult> {
+/** Put moved servers back into Claude Code (all, or those named) and out of the gateway config, with its sign-in (`giveBack`). One failure does not stop the rest. */
+export async function restore(paths: Paths, only?: string[], run: ClaudeRunner = runClaude, giveBack?: (login: StoredLogin) => boolean, authDir?: string): Promise<RestoreResult> {
   const backup = readJson<Backup>(paths.backup, { moved: [] });
   const gw = readJson<GatewayConfig>(paths.gatewayConfig, {});
   const back = backup.moved.filter((m) => !only || only.includes(m.name) || only.includes(m.gatewayName));
   const restored: string[] = [];
   const failed: RestoreResult["failed"] = [];
+  const signIn: string[] = [];
   for (const m of back) {
     try {
       await run(["mcp", "add-json", m.name, JSON.stringify(m.entry), "-s", m.scope], m.project);
@@ -268,11 +271,17 @@ export async function restore(paths: Paths, only?: string[], run: ClaudeRunner =
     if (gw.mcpServers) delete gw.mcpServers[m.gatewayName];
     backup.moved = backup.moved.filter((x) => x !== m);
     restored.push(m.name);
+    // After add-json, which Claude Code needs first; then the gateway keeps no copy.
+    const login = readLogin(m.gatewayName, authDir);
+    if (login) {
+      if (!giveBack?.(login)) signIn.push(m.name);
+      forgetLogin(m.gatewayName, authDir);
+    }
     // Saved after each one, so a failure part-way leaves both files true.
     writePrivate(paths.gatewayConfig, gw);
     writePrivate(paths.backup, backup);
   }
-  return { restored, failed };
+  return { restored, failed, signIn };
 }
 
 /** One line per item, for the CLI. */

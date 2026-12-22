@@ -110,9 +110,11 @@ switch (cmd) {
   case "init": process.exit((await import("./init/index.js")).run(rest));
   case "restore": {
     const names = rest.filter((a) => !a.startsWith("--"));
-    const { restored, failed } = await restore(defaultPaths(), names.length ? names : undefined);
+    const { returnLogin } = await import("./claude-auth.js");
+    const { restored, failed, signIn } = await restore(defaultPaths(), names.length ? names : undefined, undefined, (l) => returnLogin(l));
     if (restored.length) console.log(`Restored to Claude Code: ${restored.join(", ")}. Restart Claude Code to apply.`);
     else if (!failed.length) console.log("Nothing to restore.");
+    if (signIn.length) console.log(`Sign in to these again in Claude Code:\n${signIn.map((n) => `  claude mcp login ${n}`).join("\n")}`);
     if (failed.length) {
       console.error(
         `Not restored, still behind the router:\n${failed.map((f) => `  ${f.name} (${f.scope}): ${f.error}`).join("\n")}\n` +
