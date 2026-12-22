@@ -99,7 +99,7 @@ switch (cmd) {
       console.error(`usage: toolrouter-mcp login <server>  (remote servers in the gateway config: ${remote.join(", ") || "none"})`);
       process.exit(1);
     }
-    const tools = await login(name!, cfg.url, cfg.type);
+    const tools = await login(name!, cfg.url, cfg.type, typeof cfg.oauth === "object" ? cfg.oauth : undefined);
     console.log(`Signed in to ${name}: ${tools.length} tools.`);
     process.exit(0);
   }

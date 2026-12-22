@@ -25,11 +25,15 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { ExecutePolicy } from "../shim.js";
 import type { Scope, Tool } from "../types.js";
+import type { OAuthPreset } from "./oauth.js";
 
 export type ServerConfig =
   | { command: string; args?: string[]; env?: Record<string, string>; cwd?: string; disabled?: boolean }
-  /** `oauth`: sign in with `toolrouter-mcp login <name>`; tokens in `~/.config/toolrouter/auth/`. */
-  | { url: string; type?: "http" | "sse"; headers?: Record<string, string>; oauth?: boolean; disabled?: boolean };
+  /**
+   * `oauth`: sign in with `toolrouter-mcp login <name>`; tokens in `~/.config/toolrouter/auth/`.
+   * `true` registers a client with the server; an object uses one you created.
+   */
+  | { url: string; type?: "http" | "sse"; headers?: Record<string, string>; oauth?: boolean | OAuthPreset; disabled?: boolean };
 
 export interface GatewayConfig {
   mcpServers?: Record<string, ServerConfig>;
@@ -191,7 +195,7 @@ export async function connectServer(name: string, cfg: ServerConfig): Promise<Mc
       }),
     );
   } else {
-    const authProvider = cfg.oauth ? new (await import("./oauth.js")).FileOAuthProvider(name) : undefined;
+    const authProvider = cfg.oauth ? new (await import("./oauth.js")).FileOAuthProvider(name, undefined, undefined, typeof cfg.oauth === "object" ? cfg.oauth : undefined) : undefined;
     const init = { requestInit: { headers: cfg.headers ?? {} }, authProvider };
     if (cfg.type === "sse") {
       const { SSEClientTransport } = await import("@modelcontextprotocol/sdk/client/sse.js");

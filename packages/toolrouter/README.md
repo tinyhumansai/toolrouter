@@ -250,6 +250,27 @@ few keys. `${VAR}` and `${VAR:-default}` are filled in from the environment.
   OAuth: run `toolrouter-mcp login <name>` once (tokens in
   `~/.config/toolrouter/auth/`, mode 600). A server that fails to connect is
   skipped and reported on stderr and in the tool answers.
+- Some sign-in servers, Google's among them, cannot register a client for you.
+  Create one with the provider and give it instead of `true`:
+
+  ```json
+  "gmail": {
+    "url": "https://gmailmcp.googleapis.com/mcp/v1",
+    "oauth": {
+      "clientId": "${GOOGLE_CLIENT_ID}",
+      "clientSecret": "${GOOGLE_CLIENT_SECRET}",
+      "authParams": {
+        "access_type": "offline",
+        "prompt": "consent",
+        "scope": "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose"
+      }
+    }
+  }
+  ```
+
+  `authParams` are set on the sign-in URL (Google needs `access_type=offline`
+  to keep you signed in). The redirect is `http://127.0.0.1:8977/callback`
+  (`TOOLROUTER_OAUTH_PORT`), so make a client type that allows it.
 - `tools`: extra tools to route over that the gateway cannot run. Calls to them
   come back as proposed calls for the host.
 - `execute`: `reads` (default), `all` or `none`. `TOOLROUTER_EXECUTE`

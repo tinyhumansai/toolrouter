@@ -8,6 +8,9 @@
  * provider + a loopback callback). After that the gateway connects with a
  * non-interactive provider: the SDK sends the stored access token and refreshes
  * it; with nothing usable it fails with a hint to log in, never opening a browser.
+ *
+ * Servers without dynamic client registration (Google's, for one) need a client
+ * you create yourself: `"oauth": { "clientId": "…", "clientSecret": "…" }`.
  */
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -20,6 +23,14 @@ import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } fr
 /** Fixed loopback callback, registered with the server at dynamic client registration. */
 export const OAUTH_CALLBACK_PORT = Number(process.env.TOOLROUTER_OAUTH_PORT || 8977);
 export const OAUTH_REDIRECT = `http://127.0.0.1:${OAUTH_CALLBACK_PORT}/callback`;
+
+/** A client registered by hand, for a server that cannot register one itself. */
+export interface OAuthPreset {
+  clientId: string;
+  clientSecret?: string;
+  /** Set on the sign-in URL, over what is there: `scope`, or Google's `access_type=offline` for a refresh token. */
+  authParams?: Record<string, string>;
+}
 
 interface Stored {
   client?: OAuthClientInformationMixed;
@@ -43,7 +54,10 @@ export class FileOAuthProvider implements OAuthClientProvider {
     readonly server: string,
     private readonly onAuthorize?: (url: URL) => void | Promise<void>,
     dir?: string,
+    private readonly preset?: OAuthPreset,
   ) {
+    // An unset ${VAR} expands to "": say so here, not as an error page from the sign-in server.
+    if (preset && !preset.clientId) throw new Error(`"${server}": oauth.clientId is empty (is its environment variable set?)`);
     this.file = authFile(server, dir);
   }
 
@@ -66,14 +80,18 @@ export class FileOAuthProvider implements OAuthClientProvider {
       redirect_uris: [OAUTH_REDIRECT],
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
-      token_endpoint_auth_method: "none",
+      token_endpoint_auth_method: this.preset?.clientSecret ? "client_secret_post" : "none",
     };
   }
 
   clientInformation(): OAuthClientInformationMixed | undefined {
+    const p = this.preset;
+    // A preset client is read from the config every time, so its secret is never copied into the auth file.
+    if (p) return { client_id: p.clientId, ...(p.clientSecret ? { client_secret: p.clientSecret } : {}) };
     return this.read().client;
   }
   saveClientInformation(client: OAuthClientInformationMixed): void {
+    if (this.preset) return;
     this.write({ ...this.read(), client });
   }
   tokens(): OAuthTokens | undefined {
@@ -84,6 +102,7 @@ export class FileOAuthProvider implements OAuthClientProvider {
   }
   async redirectToAuthorization(url: URL): Promise<void> {
     if (!this.onAuthorize) throw new Error(`not signed in to "${this.server}": run \`toolrouter-mcp login ${this.server}\``);
+    for (const [k, v] of Object.entries(this.preset?.authParams ?? {})) url.searchParams.set(k, v);
     await this.onAuthorize(url);
   }
   saveCodeVerifier(verifier: string): void {
@@ -125,14 +144,14 @@ function waitForCode(): Promise<string> {
 }
 
 /** Browser sign-in for one server; returns its tool names. Prints the URL (and tries to open it). */
-export async function login(server: string, url: string, type?: "http" | "sse"): Promise<string[]> {
+export async function login(server: string, url: string, type?: "http" | "sse", preset?: OAuthPreset): Promise<string[]> {
   const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
   const { UnauthorizedError } = await import("@modelcontextprotocol/sdk/client/auth.js");
   const provider = new FileOAuthProvider(server, (authUrl) => {
     console.log(`Sign in to ${server}:\n  ${authUrl}\n`);
     const opener = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer" : "xdg-open";
     execFile(opener, [authUrl.toString()], () => {});
-  });
+  }, undefined, preset);
   const transport = async () => {
     if (type === "sse") {
       const { SSEClientTransport } = await import("@modelcontextprotocol/sdk/client/sse.js");
@@ -141,6 +160,14 @@ export async function login(server: string, url: string, type?: "http" | "sse"):
     const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
     return new StreamableHTTPClientTransport(new URL(url), { authProvider: provider });
   };
+  // Waiting for a 401 to start the sign-in is not enough for every server: Google's lists its
+  // tools without one, so a preset client signs in first.
+  if (preset) {
+    const { auth } = await import("@modelcontextprotocol/sdk/client/auth.js");
+    if ((await auth(provider, { serverUrl: url })) === "REDIRECT") {
+      await auth(provider, { serverUrl: url, authorizationCode: await waitForCode() });
+    }
+  }
   let client = new Client({ name: "toolrouter-login", version: "0" });
   const t = await transport();
   try {
