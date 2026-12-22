@@ -36,7 +36,7 @@ for (const id of Object.keys(APPS)) {
       assert.ok(!r.isError, text);
       assert.match(text, /Routed to demo_tracker_list_issues/);
       assert.match(text, /#41 \[open\] Checkout button misaligned/);
-      assert.match(text, /ToolRouter saved ~[\d.]+K? tokens \(~\$[\d.]+ est\.\) on this task/);
+      assert.match(text, /ToolRouter saved ~[\d.]+K? tokens \(\d+(\.\d)?%, ~\$[\d.]+ est\.\) on this task/);
       const s = await c.callTool("savings", {});
       assert.ok(s.structuredContent.session.routes >= 1);
     } finally {

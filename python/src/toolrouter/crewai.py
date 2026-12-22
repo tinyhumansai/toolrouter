@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Type
 
 from crewai.tools import BaseTool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .savings import ROUTE_TASK_DESCRIPTION, Hidden, RoutedToolset
 
@@ -14,6 +14,13 @@ from .savings import ROUTE_TASK_DESCRIPTION, Hidden, RoutedToolset
 class RouteTaskInput(BaseModel):
     task: str = Field(..., description="The task in plain words, with every detail the user gave")
     context: Optional[str] = Field(None, description="Recent conversation that helps fill arguments")
+
+    @field_validator("task", "context", mode="before")
+    @classmethod
+    def _unwrap(cls, v: Any) -> Any:
+        """CrewAI shows arguments to the model as {"description": ..., "type": "str"}, and some models send that
+        shape back with their value as the description."""
+        return v["description"] if isinstance(v, dict) and set(v) == {"description", "type"} else v
 
 
 def _schema(tool: Any) -> Dict[str, Any]:

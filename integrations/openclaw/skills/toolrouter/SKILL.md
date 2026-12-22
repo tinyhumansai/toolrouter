@@ -14,8 +14,9 @@ few tools instead of every tool they expose.
 2. If the answer is a question, ask the user and call `route_task` again with their answer added.
 3. If it says no single tool fits, split the task into smaller steps, or call `find_tools` to see what
    exists.
-4. Read-only calls run straight away. A write comes back as "not run": confirm with the user first,
-   then repeat the task so it runs.
+4. Read-only calls run straight away. A write comes back as a **Proposed call** that was not run: if the
+   user asked for exactly this, run it with `call_tool` using the given name and arguments; otherwise
+   confirm with the user first. Repeating the task only proposes it again.
 5. The `savings` tool shows tokens and cost saved (est.) for this session and the last 30 days.
 
 Do not call the downstream tools directly when `route_task` can do it.

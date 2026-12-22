@@ -65,3 +65,13 @@ def test_crew_routes_and_runs_real_tool():
     assert sess["headers"]["X-ToolRouter-Client"].startswith("crewai/")
     assert {x["name"] for x in sess["body"]["tools"]} == {"get_weather"}
     assert ts.stats().routes == 1
+
+
+def test_arguments_sent_in_crewais_own_description_shape():
+    """CrewAI 0.x prints arguments as {"description", "type"}, and gpt-4o-mini sends the task back in that shape."""
+    t = FakeTransport(world.WEATHER_DECISION)
+    tool, _ = create_tool_router([Weather()], api_key="trk_x", base_url="http://r.test/v1", transport=t)
+    got = tool.args_schema(task={"description": "weather in Paris?", "type": "str"}, context=None)
+    assert got.task == "weather in Paris?" and got.context is None
+    with pytest.raises(ValueError):
+        tool.args_schema(task={"city": "Paris"})

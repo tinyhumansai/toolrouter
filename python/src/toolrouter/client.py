@@ -98,7 +98,8 @@ class ToolRouter:
                  headers: Optional[Dict[str, str]] = None, timeout: float = 30.0,
                  client_name: str = "python", transport: Optional[Transport] = None):
         self.base_url = resolve_base_url(base_url or os.environ.get("TOOLROUTER_URL") or DEFAULT_BASE_URL)
-        self.api_key = api_key if api_key is not None else (os.environ.get("TOOLROUTER_API_KEY") or None)
+        # Keys read from files and secret stores often end in a newline, which http.client refuses in a header.
+        self.api_key = (api_key if api_key is not None else os.environ.get("TOOLROUTER_API_KEY") or "").strip() or None
         self.timeout = timeout
         # An explicit User-Agent matters: the hosted router sits behind Cloudflare, which answers urllib's default
         # "Python-urllib/x.y" with 403 (error 1010).
