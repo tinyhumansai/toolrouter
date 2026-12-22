@@ -31,7 +31,19 @@ or `TOOLROUTER_CONFIG`, `.mcp.json` format; see the
 `mcp.servers`, so the agent sees four tools (`route_task`, `find_tools`, `call_tool`, `savings`)
 instead of all of theirs.
 
-## 2. Add the skill
+## 2. Keep the router's tools visible
+
+OpenClaw hides MCP tools behind its own tool search. The model then tends to try a built-in tool first,
+such as `github_search`, and give up without reaching `route_task`. Keep the four router tools visible:
+
+```sh
+openclaw config set tools.toolSearch.exclude '[{"source":"mcp","name":"toolrouter__*"}]' --strict-json
+```
+
+This replaces any `exclude` list you already have, so add the entry to yours instead if you do. The example
+config above includes it. It has no effect while OpenClaw's Code Mode is engaged, which hides all tools.
+
+## 3. Add the skill
 
 ```sh
 openclaw skills install ./skills/toolrouter     # copies it into <workspace>/skills/
@@ -53,5 +65,7 @@ https://toolrouter.tinyhumans.ai/docs/Savings.
   `doctor` still warns "literal sensitive value" for an env-backed key; that is its static check.
 - `openclaw skills install ./skills/toolrouter` installs and `skills info` reports it ready and visible
   to the model.
-- Not run: an agent turn (`openclaw agent --local` needs model credentials this machine's isolated
-  profile does not have), so "the agent picks route_task" is untested here.
+- Agent turns with OpenClaw 2026.12.17 (`openclaw agent --local`, shell and file tools denied), asked "Get my
+  open issues in acme/web and list them in one line" with the demo server behind the gateway. With the
+  tools visible (step 2), `gpt-oss-20b` and `glm-5.3-flash` called `route_task` and answered correctly in
+  6 of 6 runs. Without step 2 they never reached the router in 6 runs, and `kimi-k3.1-pro` did in 2 of 3.

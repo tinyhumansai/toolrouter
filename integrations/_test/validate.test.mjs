@@ -96,6 +96,8 @@ test("openclaw: config and skill", () => {
   assert.ok(existsSync(join(ROOT, "integrations/openclaw/openclaw.config.json")));
   const c = readJson("integrations/openclaw/openclaw.config.json");
   assert.equal(c.mcp.servers.toolrouter.command, "npx");
+  // Hidden behind OpenClaw's tool search, route_task loses to built-in tools.
+  assert.deepEqual(c.tools.toolSearch.exclude, [{ source: "mcp", name: "toolrouter__*" }]);
 });
 
 test("n8n: workflow JSON is importable (nodes + connections) and calls the HTTP API", () => {
