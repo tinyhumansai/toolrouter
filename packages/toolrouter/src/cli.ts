@@ -61,8 +61,11 @@ switch (cmd) {
   case "takeover": {
     const paths = defaultPaths();
     const project = listFlag("project")?.[0];
+    // Only takeover reads Claude Code's saved sign-ins, not status.
+    const logins = cmd === "takeover" && !rest.includes("--no-logins") ? (await import("./claude-auth.js")).claudeLogins() : undefined;
     const items = await probe(plan({ paths, project, only: listFlag("only"), include: listFlag("include") }), {
       withOAuth: rest.includes("--with-oauth"),
+      logins,
     });
     if (cmd === "status") {
       const { config, paths: files } = loadConfig();
@@ -80,12 +83,12 @@ switch (cmd) {
       console.log("\nDry run: nothing changed. Run again with --yes to move the servers marked 'move'.");
       break;
     }
-    const moved = await takeover(items, paths);
-    const logins = items.filter((i) => i.needsLogin && i.gateway).map((i) => `  toolrouter-mcp login ${i.name}`);
+    const moved = await takeover(items, paths, undefined, logins);
+    const signIns = items.filter((i) => i.needsLogin && i.gateway).map((i) => `  toolrouter-mcp login ${i.name}`);
     console.log(
       moved.length
         ? `\nMoved behind the router: ${moved.join(", ")}.\nGateway config: ${paths.gatewayConfig}\nBackup: ${paths.backup}\n` +
-            (logins.length ? `Sign in to these once:\n${logins.join("\n")}\n` : "") +
+            (signIns.length ? `Sign in to these once:\n${signIns.join("\n")}\n` : "") +
             "Restart Claude Code to apply. Undo with: toolrouter-mcp restore"
         : "\nNothing to move.",
     );

@@ -38,6 +38,19 @@ interface Stored {
   verifier?: string;
 }
 
+/** A sign-in made elsewhere (Claude Code's), as `importLogin` takes it. */
+export interface StoredLogin {
+  client: { client_id: string; client_secret?: string; redirect_uris: string[] };
+  tokens: OAuthTokens;
+}
+
+/** Save a sign-in for a server, as if `login` had made it. */
+export function importLogin(server: string, login: StoredLogin, dir?: string): void {
+  const file = authFile(server, dir);
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  writeFileSync(file, JSON.stringify(login, null, 2), { mode: 0o600 });
+}
+
 export function authDir(env: NodeJS.ProcessEnv = process.env): string {
   return env.TOOLROUTER_AUTH_DIR || join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "toolrouter", "auth");
 }
@@ -88,7 +101,10 @@ export class FileOAuthProvider implements OAuthClientProvider {
     const p = this.preset;
     // A preset client is read from the config every time, so its secret is never copied into the auth file.
     if (p) return { client_id: p.clientId, ...(p.clientSecret ? { client_secret: p.clientSecret } : {}) };
-    return this.read().client;
+    const c = this.read().client;
+    // An imported client can refresh, but its redirect is another app's: a new sign-in registers its own.
+    const redirects = c && "redirect_uris" in c ? c.redirect_uris : undefined;
+    return this.onAuthorize && redirects && !redirects.includes(OAUTH_REDIRECT) ? undefined : c;
   }
   saveClientInformation(client: OAuthClientInformationMixed): void {
     if (this.preset) return;
