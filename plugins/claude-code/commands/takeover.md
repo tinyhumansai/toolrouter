@@ -15,9 +15,11 @@ runs the servers. `/toolrouter:restore` undoes it.
    Each server is marked `move` or `keep`, with a note. Explain it briefly:
    - stdio servers, and HTTP servers that answer without sign-in or carry
      static headers, move as they are;
-   - servers that need an OAuth sign-in move too, but the user must sign in
-     to each once afterwards (`login`), because Claude Code's tokens cannot be
-     shared with the gateway;
+   - servers marked "with Claude Code's sign-in" move together with the sign-in
+     saved on this machine: say so, since it is a credential (`--no-logins`
+     leaves it alone). Other Claude Code sessions should be closed first;
+   - other servers that need an OAuth sign-in move too, but the user must sign
+     in to each once afterwards (`login`);
    - unreachable servers, and ones whose command is not installed, stay; claude.ai connectors and other plugins' servers
      are never touched.
 

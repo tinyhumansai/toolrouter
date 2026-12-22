@@ -302,8 +302,16 @@ with `claude mcp add-json`.
   except a stdio server whose command is not installed: it stays.
 - An **HTTP server without headers** is probed. If it answers without
   credentials, it moves. If it asks for OAuth (401), it moves only with
-  `--with-oauth`, and you then run `login` for it: Claude Code's tokens stay in
-  its own credential store. If it can't be reached, it stays.
+  `--with-oauth`, and you then run `login` for it. If it can't be reached, it
+  stays.
+- A server **Claude Code is signed in to** moves with that sign-in, so there is
+  nothing to do afterwards. `takeover` reads it from Claude Code's store on this
+  machine (the macOS keychain, or `~/.claude/.credentials.json`) and saves it in
+  `~/.config/toolrouter/auth/` (mode 600); it is sent only to that service.
+  Claude Code's copy goes when the server is removed, so after `restore` you sign
+  in there again. Close other Claude Code sessions first: one still running can
+  renew the token and leave the gateway's copy void. `--no-logins` leaves saved
+  sign-ins alone. Google's servers always need `login`.
 - **claude.ai connectors** and other plugins' servers are not in
   `~/.claude.json` and are never touched.
 
