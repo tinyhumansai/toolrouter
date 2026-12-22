@@ -23,8 +23,10 @@ from typing import Any, Callable, Dict, List, Optional
 from .client import Decision, RouterSession, ToolRouter
 
 ROUTE_TASK_DESCRIPTION = (
-    "Do a task with your connected tools. Describe the task in plain words with every detail the user gave "
-    "(names, ids, dates, text); the router picks the right tool, fills its arguments and runs it. "
+    "Do a task with your connected tools, described in plain words. Name the app (e.g. Google Calendar) and give "
+    "every value it needs: names, ids, dates, the full text of a message. Copy field, column and label names "
+    "exactly as earlier results show them. If a needed detail is unknown, ask the user first. "
+    "The router picks the right tool, fills its arguments and runs it. "
     "If it answers with a question, ask the user. Call it once per task."
 )
 FIND_TOOLS_DESCRIPTION = "List the connected tools that could do a task (names and descriptions), without running anything."

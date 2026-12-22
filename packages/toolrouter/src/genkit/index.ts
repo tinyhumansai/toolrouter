@@ -62,7 +62,7 @@ export function createToolRouter(ai: Genkit, tools: ToolAction[], opts: RouterTo
         name: "route_task",
         description: ROUTE_TASK_DESCRIPTION,
         inputSchema: z.object({
-          task: z.string().describe("The task in plain words, with every detail the user gave"),
+          task: z.string().describe("The task in plain words, with the app and every value it needs"),
           context: z.string().optional().describe("Recent conversation that helps fill arguments"),
         }),
         outputSchema: z.string(),

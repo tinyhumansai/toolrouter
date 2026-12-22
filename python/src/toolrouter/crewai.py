@@ -12,7 +12,7 @@ from .savings import ROUTE_TASK_DESCRIPTION, Hidden, RoutedToolset
 
 
 class RouteTaskInput(BaseModel):
-    task: str = Field(..., description="The task in plain words, with every detail the user gave")
+    task: str = Field(..., description="The task in plain words, with the app and every value it needs")
     context: Optional[str] = Field(None, description="Recent conversation that helps fill arguments")
 
     @field_validator("task", "context", mode="before")

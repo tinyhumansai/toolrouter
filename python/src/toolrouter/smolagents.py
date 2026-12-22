@@ -36,7 +36,7 @@ def create_tool_router(tools: List[Any], kinds: Optional[Dict[str, str]] = None,
     class RouteTask(Tool):
         name = "route_task"
         description = ROUTE_TASK_DESCRIPTION
-        inputs = {"task": {"type": "string", "description": "The task in plain words, with every detail the user gave"},
+        inputs = {"task": {"type": "string", "description": "The task in plain words, with the app and every value it needs"},
                   "context": {"type": "string", "description": "Recent conversation that helps fill arguments",
                               "nullable": True}}
         output_type = "string"

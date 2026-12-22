@@ -149,6 +149,15 @@ describe("services in route_task", () => {
     const route = (await client.listTools()).tools.find((t) => t.name === "route_task")!;
     expect(route.description).toContain("Connected services: gh (2 tools), host tools (1 tool).");
   });
+
+  it("asks for the app, every value and exact field names", async () => {
+    const { client } = await gateway(() => ({}));
+    const route = (await client.listTools()).tools.find((t) => t.name === "route_task")!;
+    const { task } = route.inputSchema.properties as { task: { description: string } };
+    expect(task.description).toMatch(/Name the app/);
+    expect(task.description).toMatch(/every value it needs/);
+    expect(task.description).toMatch(/Copy field, column and label names exactly/);
+  });
 });
 
 describe("loadConfig merge", () => {

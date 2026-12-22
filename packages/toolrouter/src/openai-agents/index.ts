@@ -60,7 +60,7 @@ export function createToolRouter(tools: FunctionTool<any, any, any>[], opts: Rou
       name: "route_task",
       description: ROUTE_TASK_DESCRIPTION,
       parameters: z.object({
-        task: z.string().describe("The task in plain words, with every detail the user gave"),
+        task: z.string().describe("The task in plain words, with the app and every value it needs"),
         context: z.string().nullable().describe("Recent conversation that helps fill arguments, or null"),
       }),
       execute: async ({ task, context }) => (await toolset.route(task, context ?? undefined)).text,

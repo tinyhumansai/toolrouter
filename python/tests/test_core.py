@@ -171,6 +171,15 @@ class UserAgentAndHelpers(unittest.TestCase):
         self.assertTrue(ua.startswith("toolrouter-python/"))
         self.assertNotIn("urllib", ua)
 
+    def test_route_task_asks_for_the_same_details_in_both_sdks(self):
+        import re
+        from toolrouter.savings import ROUTE_TASK_DESCRIPTION
+        with open(os.path.join(os.path.dirname(__file__), "..", "..", "packages", "toolrouter", "src", "routed.ts")) as f:
+            ts = re.search(r"ROUTE_TASK_DESCRIPTION =\n(.*?);\n", f.read(), re.S).group(1)
+        self.assertEqual(ROUTE_TASK_DESCRIPTION, "".join(re.findall(r'"([^"]*)"', ts)))
+        self.assertIn("Name the app", ROUTE_TASK_DESCRIPTION)
+        self.assertIn("ask the user first", ROUTE_TASK_DESCRIPTION)
+
     def test_callable_to_hidden_builds_a_schema_from_hints(self):
         from toolrouter import callable_to_hidden
 

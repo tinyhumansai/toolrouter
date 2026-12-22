@@ -81,7 +81,7 @@ export function createToolRouter(functions: GenAIFunction[], opts: RouterToolsOp
       parametersJsonSchema: {
         type: "object",
         properties: {
-          task: { type: "string", description: "The task in plain words, with every detail the user gave" },
+          task: { type: "string", description: "The task in plain words, with the app and every value it needs" },
           context: { type: "string", description: "Recent conversation that helps fill arguments" },
         },
         required: ["task"],

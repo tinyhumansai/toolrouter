@@ -104,7 +104,7 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        task: { type: "string", description: "One self-contained task with every value it needs (names, ids, dates)." },
+        task: { type: "string", description: "One self-contained task. Name the app (e.g. Google Calendar) and give every value it needs: names, ids, dates, the full text of a message. Copy field, column and label names exactly as earlier results show them." },
         context: { type: "string", description: "Optional: recent conversation or facts that help fill arguments." },
       },
       required: ["task"],
