@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { RouterSession, ToolRouter, ToolRouterError } from "../src/client.js";
 import {
@@ -64,7 +65,7 @@ describe("client savings", () => {
     const f = fakeFetch(() => ({ body: {} }));
     await new ToolRouter({ baseUrl: "http://r", fetch: f.fetch }).getSession("s");
     expect(f.calls[0]!.headers["x-toolrouter-client"]).toBe(`sdk/${VERSION}`);
-    expect(VERSION).toBe("0.6.0");
+    expect(VERSION).toBe(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version);
   });
 
   it("takes the client name from the option, and a header of the same name wins", async () => {
