@@ -13,7 +13,8 @@
  * without sign-in moves as is; one that asks for OAuth sign-in moves only with
  * `withOAuth` (or when named in `include`), marked `oauth: true`, and needs
  * `toolrouter-mcp login <name>` once, since Claude Code's tokens stay in its
- * own credential store; one that cannot be reached stays. So does a stdio
+ * own credential store; one that cannot be reached stays. Google's servers look
+ * open but refuse every call, so they are known by address, not by the probe. So does a stdio
  * server whose command is not installed.
  * claude.ai connectors and plugin servers are not in `~/.claude.json` and are
  * never touched.
@@ -23,6 +24,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import type { GatewayConfig, ServerConfig } from "./mcp/catalog.js";
+import { missingClient, needsPresetClient } from "./mcp/providers.js";
 
 export type Scope = "user" | "local";
 
@@ -74,7 +76,7 @@ function isGateway(name: string, e: ClaudeServer): boolean {
 }
 
 /** What the gateway would run for a Claude Code entry, or why it cannot. */
-export function toGateway(name: string, e: ClaudeServer, include: string[] = []): { gateway?: ServerConfig; skip?: string; unprobed?: boolean } {
+export function toGateway(name: string, e: ClaudeServer, include: string[] = []): Pick<PlanItem, "gateway" | "skip" | "unprobed" | "needsLogin"> {
   if (isGateway(name, e)) return { skip: "the tool router itself" };
   const type = e.type ?? (e.command ? "stdio" : e.url ? "http" : undefined);
   if (type === "stdio" && e.command) {
@@ -84,9 +86,16 @@ export function toGateway(name: string, e: ClaudeServer, include: string[] = [])
     const headers = e.headers && Object.keys(e.headers).length ? e.headers : undefined;
     const gateway: ServerConfig = { url: e.url, ...(type === "sse" ? { type: "sse" as const } : {}), ...(headers ? { headers } : {}) };
     if (!headers && !include.includes(name)) return { gateway, unprobed: true, skip: "not probed yet: it may need an OAuth sign-in" };
+    if (!headers && needsPresetClient(e.url)) return signIn(gateway);
     return { gateway };
   }
   return { skip: `transport ${type ?? "unknown"} is not supported by the gateway` };
+}
+
+/** Move a server that needs a sign-in, unless there is no client to sign in with. */
+function signIn(gateway: ServerConfig): Pick<PlanItem, "gateway" | "skip" | "needsLogin"> {
+  const missing = "url" in gateway ? missingClient(gateway.url) : undefined;
+  return missing ? { skip: missing } : { gateway: { ...gateway, oauth: true } as ServerConfig, needsLogin: true };
 }
 
 /** The servers in Claude Code's config, and what takeover would do with each. */
@@ -154,12 +163,12 @@ export async function probe(items: PlanItem[], opts: { withOAuth?: boolean; prob
       if (i.gateway && commandMissing(i.gateway)) return { ...i, gateway: undefined, skip: `its command was not found: ${i.entry.command}` };
       if (!i.unprobed || !i.gateway) return i;
       const { unprobed: _u, skip: _s, ...rest } = i;
-      const r = await prober(i.gateway).catch((): ProbeResult => "unreachable");
+      const known = "url" in i.gateway && needsPresetClient(i.gateway.url);
+      const r = known ? "oauth" : await prober(i.gateway).catch((): ProbeResult => "unreachable");
       if (r === "open") return rest;
       if (r === "unreachable") return { ...rest, gateway: undefined, skip: "could not reach it without Claude Code's credentials" };
-      const gateway = { ...i.gateway, oauth: true } as ServerConfig;
       return opts.withOAuth
-        ? { ...rest, gateway, needsLogin: true }
+        ? { ...rest, gateway: undefined, ...signIn(i.gateway) }
         : { ...rest, gateway: undefined, skip: "needs an OAuth sign-in: move it with --with-oauth, then run toolrouter-mcp login " + i.name };
     }),
   );

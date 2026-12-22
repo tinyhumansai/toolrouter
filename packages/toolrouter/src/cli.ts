@@ -29,6 +29,7 @@ import { defaultPaths, describePlan, plan, probe, restore, takeover } from "./cl
 import { ToolRouter } from "./client.js";
 import { buildCatalog, loadConfig, writeCatalogCache } from "./mcp/catalog.js";
 import { login } from "./mcp/oauth.js";
+import { resolveOAuth } from "./mcp/providers.js";
 import { createGatewayServer, VERSION } from "./mcp/server.js";
 import { formatSavingsReport, parseSavingsArgs, SAVINGS_METHOD_URL } from "./savings.js";
 import type { ExecutePolicy } from "./shim.js";
@@ -99,7 +100,7 @@ switch (cmd) {
       console.error(`usage: toolrouter-mcp login <server>  (remote servers in the gateway config: ${remote.join(", ") || "none"})`);
       process.exit(1);
     }
-    const tools = await login(name!, cfg.url, cfg.type, typeof cfg.oauth === "object" ? cfg.oauth : undefined);
+    const tools = await login(name!, cfg.url, cfg.type, resolveOAuth(cfg));
     console.log(`Signed in to ${name}: ${tools.length} tools.`);
     process.exit(0);
   }
