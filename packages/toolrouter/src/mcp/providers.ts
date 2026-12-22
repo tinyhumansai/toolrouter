@@ -5,7 +5,7 @@
  * `toolrouter-mcp login <name>`. `TOOLROUTER_GOOGLE_CLIENT_ID` / `_SECRET` replace it, and an `oauth` object
  * in the config wins over both.
  */
-import type { OAuthPreset } from "./oauth.js";
+import { type OAuthPreset, storedClient } from "./oauth.js";
 
 interface Provider {
   label: string;
@@ -68,6 +68,15 @@ export function missingClient(url: string, env: NodeJS.ProcessEnv = process.env)
   if (!f || client(f.provider, env)) return undefined;
   const { label, env: e } = f.provider;
   return `${label} needs an OAuth client: create one and set ${e.id} and ${e.secret}`;
+}
+
+/**
+ * `resolveOAuth` for a named server. A sign-in `takeover` moved keeps the client the user made for it: tokens
+ * can be refreshed only by the client they were issued to, and it can sign in again.
+ */
+export function serverOAuth(name: string, server: { url: string; oauth?: boolean | OAuthPreset }, env: NodeJS.ProcessEnv = process.env, dir?: string): OAuthPreset | undefined {
+  const own = server.oauth === true && needsPresetClient(server.url) ? storedClient(name, dir) : undefined;
+  return resolveOAuth(own ? { ...server, oauth: own } : server, env);
 }
 
 /** The client to sign in with, for a server's `oauth` setting; undefined registers one with the server. */

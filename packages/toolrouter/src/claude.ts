@@ -167,7 +167,7 @@ export async function probe(items: PlanItem[], opts: { withOAuth?: boolean; prob
       if (i.gateway && commandMissing(i.gateway)) return { ...i, gateway: undefined, skip: `its command was not found: ${i.entry.command}` };
       if (!i.gateway) return i;
       const { unprobed: _u, skip: _s, ...rest } = i;
-      if (opts.logins && "url" in i.gateway && !i.gateway.headers && !needsPresetClient(i.gateway.url) && opts.logins(i.name, i.gateway.url)) {
+      if (opts.logins && "url" in i.gateway && !i.gateway.headers && opts.logins(i.name, i.gateway.url)) {
         return { ...rest, gateway: { ...i.gateway, oauth: true }, movesLogin: true };
       }
       if (!i.unprobed) return i;

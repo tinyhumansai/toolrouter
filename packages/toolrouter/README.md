@@ -311,7 +311,8 @@ with `claude mcp add-json`.
   Claude Code's copy goes when the server is removed, so after `restore` you sign
   in there again. Close other Claude Code sessions first: one still running can
   renew the token and leave the gateway's copy void. `--no-logins` leaves saved
-  sign-ins alone. Google's servers always need `login`.
+  sign-ins alone. This includes Google's servers, signed in to with a client of
+  your own (`claude mcp add --client-id …`).
 - **claude.ai connectors** and other plugins' servers are not in
   `~/.claude.json` and are never touched.
 

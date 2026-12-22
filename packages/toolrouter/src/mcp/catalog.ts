@@ -26,7 +26,7 @@ import { dirname, join, resolve } from "node:path";
 import type { ExecutePolicy } from "../shim.js";
 import type { Scope, Tool } from "../types.js";
 import type { OAuthPreset } from "./oauth.js";
-import { resolveOAuth } from "./providers.js";
+import { serverOAuth } from "./providers.js";
 
 export type ServerConfig =
   | { command: string; args?: string[]; env?: Record<string, string>; cwd?: string; disabled?: boolean }
@@ -197,7 +197,7 @@ export async function connectServer(name: string, cfg: ServerConfig): Promise<Mc
       }),
     );
   } else {
-    const preset = resolveOAuth(cfg);
+    const preset = serverOAuth(name, cfg);
     const authProvider = cfg.oauth ? new (await import("./oauth.js")).FileOAuthProvider(name, undefined, undefined, preset) : undefined;
     // Google's servers list their tools without a sign-in: do not offer tools that every call would refuse.
     if (preset && !authProvider?.tokens()) throw new Error(`not signed in to "${name}": run \`toolrouter-mcp login ${name}\``);

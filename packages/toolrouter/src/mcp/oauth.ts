@@ -51,6 +51,13 @@ export function importLogin(server: string, login: StoredLogin, dir?: string): v
   writeFileSync(file, JSON.stringify(login, null, 2), { mode: 0o600 });
 }
 
+/** The client saved with a server's sign-in, if any. */
+export function storedClient(server: string, dir?: string): { clientId: string; clientSecret?: string } | undefined {
+  const file = authFile(server, dir);
+  const c = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Stored).client : undefined;
+  return c ? { clientId: c.client_id, ...(c.client_secret ? { clientSecret: c.client_secret } : {}) } : undefined;
+}
+
 export function authDir(env: NodeJS.ProcessEnv = process.env): string {
   return env.TOOLROUTER_AUTH_DIR || join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "toolrouter", "auth");
 }
