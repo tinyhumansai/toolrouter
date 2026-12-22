@@ -106,8 +106,16 @@ switch (cmd) {
   case "init": process.exit((await import("./init/index.js")).run(rest));
   case "restore": {
     const names = rest.filter((a) => !a.startsWith("--"));
-    const back = await restore(defaultPaths(), names.length ? names : undefined);
-    console.log(back.length ? `Restored to Claude Code: ${back.join(", ")}. Restart Claude Code to apply.` : "Nothing to restore.");
+    const { restored, failed } = await restore(defaultPaths(), names.length ? names : undefined);
+    if (restored.length) console.log(`Restored to Claude Code: ${restored.join(", ")}. Restart Claude Code to apply.`);
+    else if (!failed.length) console.log("Nothing to restore.");
+    if (failed.length) {
+      console.error(
+        `Not restored, still behind the router:\n${failed.map((f) => `  ${f.name} (${f.scope}): ${f.error}`).join("\n")}\n` +
+          "Fix these and run restore again. If the name is taken, remove that server first: claude mcp remove <name> -s <scope>",
+      );
+      process.exitCode = 1;
+    }
     break;
   }
   case "savings": {

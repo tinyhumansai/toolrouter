@@ -4,7 +4,7 @@
  * `takeover` copies servers from Claude Code's config (`~/.claude.json`: the
  * user scope, and the local scope of one project) into the gateway's config
  * (`~/.config/toolrouter/config.json`), then removes them from Claude Code
- * with `claude mcp remove`. Claude then sees the gateway's three tools instead
+ * with `claude mcp remove`. Claude then sees the gateway's four tools instead
  * of every server's tools, and the gateway runs the servers. Each moved entry
  * is kept, as it was, in `takeover.json` beside the config, so `restore` can
  * put it back with `claude mcp add-json`.
@@ -13,14 +13,15 @@
  * without sign-in moves as is; one that asks for OAuth sign-in moves only with
  * `withOAuth` (or when named in `include`), marked `oauth: true`, and needs
  * `toolrouter-mcp login <name>` once, since Claude Code's tokens stay in its
- * own credential store; one that cannot be reached stays.
+ * own credential store; one that cannot be reached stays. So does a stdio
+ * server whose command is not installed.
  * claude.ai connectors and plugin servers are not in `~/.claude.json` and are
  * never touched.
  */
 import { execFile } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import type { GatewayConfig, ServerConfig } from "./mcp/catalog.js";
 
 export type Scope = "user" | "local";
@@ -133,6 +134,15 @@ export const probeServer: Prober = async (g) => {
   }
 };
 
+/** True when a stdio command is certainly not there: an absolute path or a bare name that no PATH folder has. */
+function commandMissing(g: ServerConfig, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (!("command" in g) || g.command.includes("${") || process.platform === "win32") return false;
+  if (isAbsolute(g.command)) return !existsSync(g.command);
+  if (g.command.includes("/")) return false; // relative to a folder we do not know
+  const path = g.env?.PATH ?? env.PATH;
+  return !!path && !path.includes("${") && !path.split(delimiter).some((d) => existsSync(join(d || ".", g.command)));
+}
+
 /**
  * Probe the unprobed items (in parallel) and settle each: `open` moves; `oauth` moves with
  * `withOAuth` (or when named in `include`, already settled) marked `oauth: true`; else it stays.
@@ -141,6 +151,7 @@ export async function probe(items: PlanItem[], opts: { withOAuth?: boolean; prob
   const prober = opts.prober ?? probeServer;
   return Promise.all(
     items.map(async (i): Promise<PlanItem> => {
+      if (i.gateway && commandMissing(i.gateway)) return { ...i, gateway: undefined, skip: `its command was not found: ${i.entry.command}` };
       if (!i.unprobed || !i.gateway) return i;
       const { unprobed: _u, skip: _s, ...rest } = i;
       const r = await prober(i.gateway).catch((): ProbeResult => "unreachable");
@@ -158,11 +169,14 @@ export async function probe(items: PlanItem[], opts: { withOAuth?: boolean; prob
 export type ClaudeRunner = (args: string[], cwd?: string) => Promise<void>;
 
 export const runClaude: ClaudeRunner = (args, cwd) =>
-  new Promise((ok, fail) =>
+  new Promise((ok, fail) => {
+    // Node reports a missing cwd as "spawn claude ENOENT", as if claude were not installed.
+    if (cwd && !existsSync(cwd)) return fail(new Error(`the project folder ${cwd} does not exist`));
     execFile("claude", args, { cwd, timeout: 60_000 }, (err, _out, stderr) =>
-      err ? fail(new Error(`claude ${args.slice(0, 3).join(" ")} failed: ${stderr.trim() || err.message}`)) : ok(),
-    ),
-  );
+      // Not err.message: it can repeat the whole command, and add-json's holds the server's secrets.
+      err ? fail(new Error(`claude ${args.slice(0, 3).join(" ")} failed: ${stderr.trim() || (err.killed ? "timed out" : err.code)}`)) : ok(),
+    );
+  });
 
 interface Backup {
   moved: Array<{ name: string; scope: Scope; project?: string; entry: ClaudeServer; gatewayName: string; at: string }>;
@@ -208,14 +222,26 @@ export async function takeover(items: PlanItem[], paths: Paths, run: ClaudeRunne
   return moved;
 }
 
-/** Put moved servers back into Claude Code (all, or those named) and out of the gateway config. */
-export async function restore(paths: Paths, only?: string[], run: ClaudeRunner = runClaude): Promise<string[]> {
+export interface RestoreResult {
+  restored: string[];
+  /** Servers Claude Code did not take back. They stay behind the router and in the backup. */
+  failed: Array<{ name: string; scope: Scope; error: string }>;
+}
+
+/** Put moved servers back into Claude Code (all, or those named) and out of the gateway config. One failure does not stop the rest. */
+export async function restore(paths: Paths, only?: string[], run: ClaudeRunner = runClaude): Promise<RestoreResult> {
   const backup = readJson<Backup>(paths.backup, { moved: [] });
   const gw = readJson<GatewayConfig>(paths.gatewayConfig, {});
   const back = backup.moved.filter((m) => !only || only.includes(m.name) || only.includes(m.gatewayName));
   const restored: string[] = [];
+  const failed: RestoreResult["failed"] = [];
   for (const m of back) {
-    await run(["mcp", "add-json", m.name, JSON.stringify(m.entry), "-s", m.scope], m.project);
+    try {
+      await run(["mcp", "add-json", m.name, JSON.stringify(m.entry), "-s", m.scope], m.project);
+    } catch (err) {
+      failed.push({ name: m.name, scope: m.scope, error: err instanceof Error ? err.message : String(err) });
+      continue;
+    }
     if (gw.mcpServers) delete gw.mcpServers[m.gatewayName];
     backup.moved = backup.moved.filter((x) => x !== m);
     restored.push(m.name);
@@ -223,7 +249,7 @@ export async function restore(paths: Paths, only?: string[], run: ClaudeRunner =
     writePrivate(paths.gatewayConfig, gw);
     writePrivate(paths.backup, backup);
   }
-  return restored;
+  return { restored, failed };
 }
 
 /** One line per item, for the CLI. */

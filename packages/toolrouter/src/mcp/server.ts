@@ -1,7 +1,7 @@
 /**
  * The tool router as an MCP server (a gateway). It connects to your MCP
  * servers, registers all their tools with the router, and offers the MCP
- * client three tools in their place:
+ * client four tools in their place:
  *
  * - `route_task`: the router picks the tool and fills its arguments. Reads run
  *   at once (by default); writes come back as a proposed call to confirm.

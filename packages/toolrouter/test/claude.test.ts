@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { describePlan, plan, probe, restore, takeover, toGateway, type Paths } from "../src/claude.js";
+import { describePlan, plan, probe, restore, runClaude, takeover, toGateway, type ClaudeServer, type Paths } from "../src/claude.js";
 import { loadConfig } from "../src/mcp/catalog.js";
 
 function setup() {
@@ -60,11 +60,29 @@ describe("takeover plan", () => {
     expect(Object.keys(loadConfig(undefined, { TOOLROUTER_CONFIG: paths.gatewayConfig }).config.mcpServers ?? {})).toEqual(["github", "db"]);
 
     calls.length = 0;
-    expect(await restore(paths, ["github"], run)).toEqual(["github"]);
+    expect(await restore(paths, ["github"], run)).toEqual({ restored: ["github"], failed: [] });
     expect(calls[0]!.args.slice(0, 3)).toEqual(["mcp", "add-json", "github"]);
     expect(JSON.parse(calls[0]!.args[3]!)).toEqual({ type: "stdio", command: "npx", args: ["-y", "gh-mcp"], env: { GITHUB_TOKEN: "t" } });
     expect(Object.keys(JSON.parse(readFileSync(paths.gatewayConfig, "utf8")).mcpServers)).toEqual(["db"]);
     expect(JSON.parse(readFileSync(paths.backup, "utf8")).moved.map((m: any) => m.name)).toEqual(["db"]);
+  });
+
+  it("restores the others when Claude Code refuses one, and keeps that one for another try", async () => {
+    const { paths, run } = setup();
+    await takeover(plan({ paths, project: "/work/app", only: ["github", "legacy", "db"] }), paths, run);
+    const refuse = async (args: string[]) => {
+      if (args[2] === "github") throw new Error("MCP server github already exists in user config");
+    };
+    expect(await restore(paths, undefined, refuse)).toEqual({
+      restored: ["legacy", "db"],
+      failed: [{ name: "github", scope: "user", error: "MCP server github already exists in user config" }],
+    });
+    expect(Object.keys(JSON.parse(readFileSync(paths.gatewayConfig, "utf8")).mcpServers)).toEqual(["github"]);
+    expect(await restore(paths, undefined, run)).toEqual({ restored: ["github"], failed: [] });
+  });
+
+  it("says when a project folder is gone", async () => {
+    await expect(runClaude(["mcp", "list"], "/no/such/folder")).rejects.toThrow("the project folder /no/such/folder does not exist");
   });
 
   it("leaves Claude Code alone when writing the gateway config fails", async () => {
@@ -92,8 +110,21 @@ describe("probe", () => {
 
     const down = await probe(items, { prober: async () => { throw new Error("boom"); } });
     expect(down.find((i) => i.name === "notion")).toMatchObject({ skip: expect.stringContaining("could not reach") });
-    // stdio servers are never probed
+    // stdio servers are never connected to
     expect(down.find((i) => i.name === "github")!.gateway).toBeDefined();
+  });
+
+  it("keeps a stdio server whose command is not installed", async () => {
+    const item = (name: string, entry: ClaudeServer) => ({ name, scope: "user" as const, entry, ...toGateway(name, entry) });
+    const out = await probe([
+      item("bare", { command: "no-such-command-xyz" }),
+      item("path", { command: "/no/such/server" }),
+      item("ok", { command: process.execPath }),
+      item("variable", { command: "${HOME}/bin/server" }),
+      item("ownpath", { command: "no-such-command-xyz", env: { PATH: "${HOME}/bin" } }),
+    ]);
+    expect(out.filter((i) => i.gateway).map((i) => i.name)).toEqual(["ok", "variable", "ownpath"]);
+    expect(describePlan(out)).toContain("keep  bare (user): its command was not found: no-such-command-xyz");
   });
 
   it("never moves an unprobed server", async () => {

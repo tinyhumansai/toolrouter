@@ -3,7 +3,7 @@ description: Move Claude Code's MCP servers behind the tool router, so their too
 ---
 
 Move the user's MCP servers behind the tool router. Claude Code then loads only
-the router's three tools (route_task, find_tools, call_tool) and the gateway
+the router's four tools (route_task, find_tools, call_tool, savings) and the gateway
 runs the servers. `/toolrouter:restore` undoes it.
 
 1. **Plan (changes nothing).** Run:
@@ -18,7 +18,7 @@ runs the servers. `/toolrouter:restore` undoes it.
    - servers that need an OAuth sign-in move too, but the user must sign in
      to each once afterwards (`login`), because Claude Code's tokens cannot be
      shared with the gateway;
-   - unreachable servers stay; claude.ai connectors and other plugins' servers
+   - unreachable servers, and ones whose command is not installed, stay; claude.ai connectors and other plugins' servers
      are never touched.
 
 2. **Confirm.** Ask whether to move all `move` servers, only some

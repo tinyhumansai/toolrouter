@@ -282,10 +282,11 @@ toolrouter-mcp restore [name ...]         # put them back
 local-scope servers from `~/.claude.json`. It writes the movable ones to
 `~/.config/toolrouter/config.json` and a backup to `takeover.json` beside it
 (both mode 600), then removes them from Claude Code with `claude mcp remove`.
-Claude Code then loads only the gateway's three tools. `restore` re-adds them
+Claude Code then loads only the gateway's four tools. `restore` re-adds them
 with `claude mcp add-json`.
 
-- **stdio** servers and HTTP servers with static headers move as they are.
+- **stdio** servers and HTTP servers with static headers move as they are,
+  except a stdio server whose command is not installed: it stays.
 - An **HTTP server without headers** is probed. If it answers without
   credentials, it moves. If it asks for OAuth (401), it moves only with
   `--with-oauth`, and you then run `login` for it: Claude Code's tokens stay in
