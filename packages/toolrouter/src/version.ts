@@ -1,2 +1,2 @@
 /** The package version, sent in `X-ToolRouter-Client` and reported by the gateway. */
-export const VERSION = "0.6.0";
+export const VERSION = "0.6.1";

@@ -1,6 +1,6 @@
 {
   "name": "@tinyhumansai/toolrouter",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "TypeScript client, direct-call shim, MCP gateway and framework adapters (LangChain, Vercel AI SDK, OpenAI Agents, Anthropic, Google Gen AI, Genkit, LlamaIndex, Mastra) for the tool router: send a task, get back the one tool call that does it.",
   "license": "MIT",
   "type": "module",
