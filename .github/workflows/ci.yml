@@ -17,3 +17,23 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+  python:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: core on 3.10, python: "3.10", install: '-e .[test]' }
+          # CrewAI alone: next to the other frameworks the resolver falls back to an old release.
+          - { name: crewai, python: "3.12", install: '-e .[test,crewai]' }
+          - { name: frameworks, python: "3.12", install: '-e .[test,langchain,openai-agents,pydantic-ai,llamaindex,autogen,google-adk,smolagents,agno,anthropic,openai,dspy] langchain langgraph autogen-ext' }
+    name: python (${{ matrix.name }})
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv venv -p ${{ matrix.python }}
+      - run: uv pip install ${{ matrix.install }}
+      - run: .venv/bin/python -m pytest -q -rs
