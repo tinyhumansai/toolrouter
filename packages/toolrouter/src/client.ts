@@ -251,6 +251,8 @@ export interface RouterSessionOptions {
  */
 export class RouterSession {
   private id?: Promise<string>;
+  /** Optional route fields the server said it reads. */
+  private accepts: string[] = [];
 
   constructor(
     readonly client: ToolRouter,
@@ -263,7 +265,10 @@ export class RouterSession {
     if (!this.id) {
       const p = this.client
         .createSession({ tools: this.tools, metadata: this.opts.metadata, ttl_seconds: this.opts.ttlSeconds })
-        .then((s) => s.session_id);
+        .then((s) => {
+          this.accepts = s.accepts ?? [];
+          return s.session_id;
+        });
       p.catch(() => {
         if (this.id === p) this.id = undefined;
       });
@@ -273,7 +278,7 @@ export class RouterSession {
   }
 
   route(req: RouteRequest): Promise<Decision> {
-    return this.withSession((id) => this.client.route(id, req));
+    return this.withSession((id) => this.client.route(id, this.accepts.includes("values") ? req : withoutValues(req)));
   }
 
   shortlist(req: ShortlistRequest): Promise<Shortlist> {
@@ -318,6 +323,19 @@ export class RouterSession {
       }
     }
   }
+}
+
+/** The most bytes of `task` a router takes. */
+const MAX_TASK_BYTES = 8192;
+
+/** The request with its `values` written out as text, for a server that would ignore them. */
+export function withoutValues(req: RouteRequest): RouteRequest {
+  const { values, ...rest } = req;
+  const lines = Object.entries(values ?? {}).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`);
+  if (!lines.length) return rest;
+  const task = [rest.task, ...lines].join("\n");
+  if (new TextEncoder().encode(task).length <= MAX_TASK_BYTES) return { ...rest, task };
+  return { ...rest, context: [...lines, ...(rest.context ? [rest.context] : [])].join("\n") };
 }
 
 /** `name/version` for `X-ToolRouter-Client`: a bare name gets this package's version. */

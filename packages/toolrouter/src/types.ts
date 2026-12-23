@@ -47,6 +47,13 @@ export interface RouteRequest {
   task: string;
   /** Recent conversation or other text that helps fill arguments. */
   context?: string;
+  /**
+   * The task's values under short labels of your own, e.g. `{ "thread id": "18f3", "message": "On my way" }`.
+   * The router places them into the tool's arguments, so `task` only has to say what to do. `RouterSession`
+   * writes them into the task for a server that does not read them; with `ToolRouter.route`, check that the
+   * session's `accepts` has `values`.
+   */
+  values?: Record<string, unknown>;
   /** The user's local time as RFC 3339, for "tomorrow", "next week" and the like. */
   now?: string;
   scope?: Scope;
@@ -219,6 +226,8 @@ export interface SessionCreated {
   added: number;
   created_at: string;
   expires_at: string;
+  /** Optional route fields the server reads, e.g. `values`. Older servers omit it, and ignore those fields. */
+  accepts?: string[];
   usage?: Usage;
 }
 

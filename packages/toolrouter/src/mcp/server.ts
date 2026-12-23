@@ -106,10 +106,19 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        task: { type: "string", description: "One self-contained task. Name the app (e.g. Google Calendar) and give every value it needs: names, ids, dates, the full text of a message. Copy field, column and label names exactly as earlier results show them." },
-        context: { type: "string", description: "Optional: recent conversation or facts that help fill arguments." },
+        task: {
+          type: "string",
+          description:
+            "What to do, in one sentence: the app, the action, the kind of thing it acts on, and any choice such as \"mark as read\", \"as a draft\" or \"without completed ones\". Leave the values out, e.g. \"Move a Todoist task to another project\".",
+        },
+        values: {
+          type: "object",
+          additionalProperties: true,
+          description:
+            "Every value the task needs, each once under a short clear label, e.g. {\"task id\": \"88\", \"new project id\": \"22\"}: ids, names, people, dates, and text to send in full. Use the names earlier results show for fields and columns, letter for letter. Times as YYYY-MM-DDTHH:MM, dates as YYYY-MM-DD, several items as a list.",
+        },
       },
-      required: ["task"],
+      required: ["task", "values"],
     },
   },
   {
@@ -182,7 +191,7 @@ export function createGatewayServer(opts: GatewayOptions): Server {
     {
       capabilities: { tools: {} },
       instructions:
-        "Tool router gateway. For any action on the user's connected services, call route_task with one plain-words task first; it picks and fills the right tool. Use find_tools + call_tool only when route_task answers 'agent'. Call savings when the user asks what the router has saved.",
+        "Tool router gateway. For any action on the user's connected services, call route_task with one task and its values first; it picks and fills the right tool. Use find_tools + call_tool only when route_task answers 'agent'. Call savings when the user asks what the router has saved.",
     },
   );
 
@@ -204,7 +213,7 @@ export function createGatewayServer(opts: GatewayOptions): Server {
           const s = await getSession();
           if (!s) return text(noTools(cat), true);
           baseline ??= gatewayBaseline(cat, frontier);
-          const decision = await s.route({ task, context: str(args.context) || undefined, now: now(), scope: opts.scope, baseline });
+          const decision = await s.route({ task, values: labelled(args.values), context: str(args.context) || undefined, now: now(), scope: opts.scope, baseline });
           const outcome = await act(decision, {
             policy: opts.execute ?? "reads",
             canExecute: (name) => !!cat.get(name)?.client,
@@ -333,6 +342,19 @@ function errorText(err: unknown, router: ToolRouter): string {
     return `Tool router error (${err.status} ${err.code}): ${err.message}`;
   }
   return err instanceof Error ? err.message : String(err);
+}
+
+/** `values` as an object; some models send it as JSON text. */
+function labelled(v: unknown): Record<string, unknown> | undefined {
+  let o = v;
+  if (typeof v === "string") {
+    try {
+      o = JSON.parse(v);
+    } catch {
+      return v.trim() ? { values: v } : undefined;
+    }
+  }
+  return o && typeof o === "object" && !Array.isArray(o) && Object.keys(o).length ? (o as Record<string, unknown>) : undefined;
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");

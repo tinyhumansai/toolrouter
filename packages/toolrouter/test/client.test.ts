@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RouterSession, ToolRouter, ToolRouterError } from "../src/client.js";
+import { RouterSession, ToolRouter, ToolRouterError, withoutValues } from "../src/client.js";
 import { fakeFetch } from "./fakes.js";
 
 const tools = [{ name: "gmail_send", description: "Send an email" }];
@@ -56,6 +56,27 @@ describe("RouterSession", () => {
     await Promise.all([s.shortlist({ task: "a" }), s.shortlist({ task: "b" })]);
     expect(f.calls.filter((c) => c.path === "/v1/sessions")).toHaveLength(1);
     expect(f.calls[0]!.body).toEqual({ tools });
+  });
+
+  it("sends values to a server that reads them, and writes them into the task for one that does not", async () => {
+    const req = { task: "Reply to an email", values: { "thread id": "18f3", to: ["a@b.co"] } };
+    const sent = async (accepts?: string[]) => {
+      const f = fakeFetch((c) =>
+        c.path === "/v1/sessions"
+          ? { status: 201, body: { session_id: "ses_1", accepts } }
+          : { body: { decision: "agent", confidence: 0, backend: "decider", route_id: "rt" } },
+      );
+      await new RouterSession(new ToolRouter({ baseUrl: "http://r", fetch: f.fetch }), tools).route(req);
+      return f.calls[1]!.body;
+    };
+    expect(await sent(["values"])).toEqual(req);
+    expect(await sent()).toEqual({ task: 'Reply to an email\nthread id: 18f3\nto: ["a@b.co"]' });
+  });
+
+  it("keeps the task within its limit when the values are long", () => {
+    const body = "x".repeat(9000);
+    expect(withoutValues({ task: "Send it", context: "c", values: { body } })).toEqual({ task: "Send it", context: `body: ${body}\nc` });
+    expect(withoutValues({ task: "Send it", values: {} })).toEqual({ task: "Send it" });
   });
 
   it("recreates an expired session and retries the call", async () => {

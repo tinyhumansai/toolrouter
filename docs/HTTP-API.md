@@ -46,6 +46,20 @@ curl -s https://toolrouter.tinyhumans.ai/api/sessions \
 }
 ```
 
+`values` is optional: the task's values under short labels of your own. The
+router places them into the picked tool's arguments, so the task only has to say
+what to do. Labels need not be argument names:
+
+```json
+{
+  "task": "Reply to an email thread",
+  "values": { "thread id": "18f3a1", "message": "Thanks, see you Monday" }
+}
+```
+
+Send it only when the session's answer has `"accepts": ["values"]`. An older
+server ignores the field without an error: write the values into the task there.
+
 `baseline` is optional: what your frontier model would have read without the
 router. Leave it out and the server estimates it from the session's tools. See
 [[Savings]] for each field and its default.
