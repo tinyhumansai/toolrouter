@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end check of the Claude Code plugin against a live router, with the demo MCP server behind the gateway.
 # Loads a COPY of the plugin from a local path (--plugin-dir) whose .mcp.json runs the local gateway build,
-# because @tinyhumansai/toolrouter@^0.6.0 is not on npm yet; everything else (skill, commands, hooks) is the real plugin.
+# so unpublished changes are tested; everything else (skill, commands, hooks) is the real plugin.
 #
 #   TOOLROUTER_API_KEY=... TOOLROUTER_URL=... plugins/claude-code/test/e2e.sh    (needs `claude`, node, a built packages/toolrouter/dist)
 # Costs a few tenths of a cent (haiku, one route).

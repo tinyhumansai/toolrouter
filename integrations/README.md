@@ -33,4 +33,4 @@ node --test integrations/_test/smoke.test.mjs              # launches the gatewa
 
 `_test/demo-mcp-server.mjs` is a dependency-free demo MCP server (12 tracker, mail and calendar tools) used behind
 the gateway. The smoke test runs the local `packages/toolrouter/dist/cli.js` in place of `npx` (set `SMOKE_NPX=1` to use
-the configs' real command once `@tinyhumansai/toolrouter@^0.6.0` is published).
+the configs' real command once `@tinyhumansai/toolrouter@^0.7.0` is published).

@@ -19,7 +19,7 @@ instead. Requests carry `X-ToolRouter-Client: n8n`, so the dashboard shows token
 
 ```sh
 export TOOLROUTER_API_KEY=trk_… TOOLROUTER_CLIENT=n8n
-npx -y supergateway --stdio "npx -y -p @tinyhumansai/toolrouter@^0.6.0 toolrouter-mcp" \
+npx -y supergateway --stdio "npx -y -p @tinyhumansai/toolrouter@^0.7.0 toolrouter-mcp" \
   --outputTransport sse --host 127.0.0.1 --port 8767
 ```
 

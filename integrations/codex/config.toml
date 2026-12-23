@@ -1,7 +1,7 @@
 # Merge into ~/.codex/config.toml (or a trusted project's .codex/config.toml).
 [mcp_servers.toolrouter]
 command = "npx"
-args = ["-y", "-p", "@tinyhumansai/toolrouter@^0.6.0", "toolrouter-mcp"]
+args = ["-y", "-p", "@tinyhumansai/toolrouter@^0.7.0", "toolrouter-mcp"]
 # Forward the key from your shell instead of writing it here.
 env_vars = ["TOOLROUTER_API_KEY"]
 startup_timeout_sec = 60

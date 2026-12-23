@@ -1,12 +1,12 @@
 {
   "name": "toolrouter",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Cut the tokens and cost of tool use: four small tools (route_task, find_tools, call_tool, savings) in place of every MCP server's tool definitions.",
   "contextFileName": "GEMINI.md",
   "mcpServers": {
     "toolrouter": {
       "command": "npx",
-      "args": ["-y", "-p", "@tinyhumansai/toolrouter@^0.6.0", "toolrouter-mcp"],
+      "args": ["-y", "-p", "@tinyhumansai/toolrouter@^0.7.0", "toolrouter-mcp"],
       "env": {
         "TOOLROUTER_API_KEY": "$TOOLROUTER_API_KEY",
         "TOOLROUTER_CLIENT": "gemini-cli"

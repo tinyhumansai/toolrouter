@@ -143,7 +143,7 @@ on a router without `/savings` (Portal, older servers). `estimateTokens`,
 exported for your own reporting.
 
 Every request carries `X-ToolRouter-Client: <name>/<version>` so the account's
-savings are split per client: `sdk/0.6.0` by default, `TOOLROUTER_CLIENT` or the
+savings are split per client: `sdk/0.7.0` by default, `TOOLROUTER_CLIENT` or the
 `client` option to change it.
 
 ```sh
