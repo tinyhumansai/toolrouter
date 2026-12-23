@@ -7,7 +7,7 @@ alwaysApply: true
 
 The `toolrouter` MCP server stands in for the services the user connected (issues, mail, calendar, chat, files, anything behind its gateway). Their tools are not in your context; the router picks one for you.
 
-- For any action on a connected service, call `route_task` with ONE self-contained task in plain words, with every value it needs (names, ids, repositories, dates). Resolve "this" or "the last one" first, or pass the facts in `context`. Do not look for the service's own tools.
+- For any action on a connected service, call `route_task` with ONE task and every value it needs (names, ids, repositories, dates), the way its description asks. Resolve "this" or "the last one" first. Do not look for the service's own tools.
 - Good: `list open PRs in acme/web assigned to me`. Bad: `do the thing from before`, or two steps in one task (route each step on its own).
 - A result (`Routed to <tool> ... Result:`) means the read ran: use it. A **Proposed call** is a write that was not run: if the user asked for exactly this, run it with `call_tool` using the given name and arguments unchanged; otherwise confirm first. A **clarify** answer needs a value from the user: ask, do not guess. An **agent** answer means no single call does it: use the suggested tools with `call_tool`, and `find_tools` to search for others.
 - Only use tool names that `route_task` or `find_tools` returned.

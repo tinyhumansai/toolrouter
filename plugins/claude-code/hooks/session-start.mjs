@@ -91,7 +91,7 @@ async function main() {
       const list = [...names].map((n) => (counts[n] ? `${n} (${counts[n]} tools)` : n)).join(", ");
       parts.push(
         `Tool router: these services are connected through the toolrouter MCP server, and their own tools are not loaded in this session: ${list}. ` +
-          `For any action on them, call the toolrouter route_task tool with one self-contained, plain-words task; it picks the tool and fills its arguments. ` +
+          `For any action on them, call the toolrouter route_task tool with one task and every value it needs, the way its description asks; it picks the tool and fills its arguments. ` +
           `If it answers 'agent', use find_tools and call_tool. Do not tell the user these services are unavailable because their tools are missing.`,
       );
     }

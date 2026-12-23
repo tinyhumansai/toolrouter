@@ -209,6 +209,11 @@ exposes:
 | `call_tool` | Run any catalog tool by name |
 | `savings` | Tokens and dollars saved: this session, and the account's last N days (`days`, default 30) |
 
+`route_task` takes a `task` that says what to do and the task's `values`, each
+under a short label (`{"thread id": "18f3a1", "message": "See you Monday"}`), and
+the router places them into the tool's arguments. With a server too old to read
+`values`, the gateway writes them into the task.
+
 Every `route_task` sends a `baseline`: `context_tokens` is the estimated size
 of the downstream tool definitions the gateway keeps out of the model's context
 (the JSON of each one's name, description and input schema, 4 characters per

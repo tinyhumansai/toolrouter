@@ -72,6 +72,18 @@ const outcome = await doTask("what's on my calendar tomorrow", {
 // outcome.status: "executed" | "failed" | "proposed" | "clarify" | "agent"
 ```
 
+### Labelled values
+
+A task can carry its values beside it, under short labels of your own. The router
+places them into the tool's arguments:
+
+```ts
+await session.route({ task: "Reply to an email thread", values: { "thread id": "18f3a1", message: "See you Monday" } });
+```
+
+`RouterSession` (so `doTask` too) writes them into the task when the server is too
+old to read them.
+
 ## Savings
 
 Every route answer carries a `savings` object (zeros for `agent`). Pass

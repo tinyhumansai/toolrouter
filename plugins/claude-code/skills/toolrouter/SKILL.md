@@ -12,13 +12,12 @@ service listed there is available even though none of its tools are loaded.
 
 ## One action → `route_task`
 
-Call `route_task` with **one self-contained task in plain words**, including
-every value it needs: names, ids, repositories, dates. Resolve "this", "him"
-or "the last one" from the conversation first, or pass the relevant facts in
-`context`.
+Call `route_task` with **one task and every value it needs** (names, ids,
+repositories, dates, text to send), the way its description asks. Resolve
+"this", "him" or "the last one" from the conversation first.
 
-- Good: `list open PRs in acme/web assigned to me`
-- Good: `email bob@acme.com that the deck is ready`
+- Good: list the open PRs in acme/web assigned to me
+- Good: email bob@acme.com that the deck is ready
 - Bad: `do the thing from before` (no values)
 - Bad: `find the PR and comment on it` (two steps: route each step separately)
 

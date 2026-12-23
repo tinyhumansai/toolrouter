@@ -6,14 +6,14 @@ import { clientFor, demoServer, fakeFetch, type Call } from "./fakes.js";
 
 const NOW = "2026-12-19T10:00:00+05:30";
 
-async function gateway(route: (c: Call) => object) {
+async function gateway(route: (c: Call) => object, accepts?: string[]) {
   const demo = await demoServer();
   const catalog = await buildCatalog(
     { mcpServers: { gh: { command: "unused" } }, tools: [{ name: "crm_find", description: "Find a CRM contact" }] },
     async () => demo.client,
   );
   const f = fakeFetch((c) => {
-    if (c.path === "/v1/sessions") return { status: 201, body: { session_id: "ses_1" } };
+    if (c.path === "/v1/sessions") return { status: 201, body: { session_id: "ses_1", accepts } };
     if (c.path === "/v1/sessions/ses_1/route") return { body: { confidence: 0.9, backend: "decider", route_id: "rt", ...route(c) } };
     if (c.path === "/v1/sessions/ses_1/shortlist")
       return { body: { session_id: "ses_1", tools: [{ name: "gh_list_issues", description: "List open issues in a repository.", score: 1 }] } };
@@ -50,6 +50,17 @@ describe("catalog", () => {
 });
 
 describe("gateway server", () => {
+  it("passes on the task's labelled values, also when a model sends them as JSON text", async () => {
+    const g = await gateway(() => ({ decision: "agent" }), ["values"]);
+    const values = { "issue number": 12, repository: "a/b" };
+    await g.call("route_task", { task: "Close an issue", values });
+    await g.call("route_task", { task: "Close an issue", values: JSON.stringify(values) });
+    await g.call("route_task", { task: "List my issues", values: {} });
+    const sent = g.f.calls.filter((c) => c.path.endsWith("/route")).map((c) => c.body);
+    expect(sent.map((b) => b.values)).toEqual([values, values, undefined]);
+    expect(sent[0].task).toBe("Close an issue");
+  });
+
   it("offers route_task, find_tools, call_tool and savings", async () => {
     const { client } = await gateway(() => ({}));
     const tools = (await client.listTools()).tools;
@@ -150,13 +161,15 @@ describe("services in route_task", () => {
     expect(route.description).toContain("Connected services: gh (2 tools), host tools (1 tool).");
   });
 
-  it("asks for the app, every value and exact field names", async () => {
+  it("asks for a task without its values, and for every value under a label", async () => {
     const { client } = await gateway(() => ({}));
     const route = (await client.listTools()).tools.find((t) => t.name === "route_task")!;
-    const { task } = route.inputSchema.properties as { task: { description: string } };
-    expect(task.description).toMatch(/Name the app/);
-    expect(task.description).toMatch(/every value it needs/);
-    expect(task.description).toMatch(/Copy field, column and label names exactly/);
+    const { task, values } = route.inputSchema.properties as Record<string, { description: string }>;
+    expect(route.inputSchema.required).toEqual(["task", "values"]);
+    expect(task!.description).toMatch(/the app, the action/);
+    expect(task!.description).toMatch(/Leave the values out/);
+    expect(values!.description).toMatch(/Every value the task needs/);
+    expect(values!.description).toMatch(/fields and columns, letter for letter/);
   });
 });
 
