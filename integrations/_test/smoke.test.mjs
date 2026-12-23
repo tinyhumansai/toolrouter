@@ -2,7 +2,7 @@
 // command/args/env, with that app's variable syntax resolved), speak MCP over stdio, list tools, route a task
 // with the demo MCP server behind it. Skipped without TOOLROUTER_API_KEY.
 //   set -a; . live.env; set +a; node --test integrations/_test/smoke.test.mjs
-// SMOKE_NPX=1 runs the configs' real `npx` command instead of the local build (needs @tinyhumansai/toolrouter@^0.6.0 published).
+// SMOKE_NPX=1 runs the configs' real `npx` command instead of the local build (needs @tinyhumansai/toolrouter@^0.7.0 published).
 import assert from "node:assert/strict";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

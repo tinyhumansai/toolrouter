@@ -2,7 +2,7 @@
   "context_servers": {
     "toolrouter": {
       "command": "npx",
-      "args": ["-y", "-p", "@tinyhumansai/toolrouter@^0.6.0", "toolrouter-mcp"],
+      "args": ["-y", "-p", "@tinyhumansai/toolrouter@^0.7.0", "toolrouter-mcp"],
       "env": {
         "TOOLROUTER_API_KEY": "trk_REPLACE_ME",
         "TOOLROUTER_CLIENT": "zed"

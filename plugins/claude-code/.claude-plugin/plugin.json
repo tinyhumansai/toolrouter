@@ -1,6 +1,6 @@
 {
   "name": "toolrouter",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Cut the tokens and cost of tool use: the tool router gateway puts four small tools (route_task, find_tools, call_tool, savings) in Claude's context in place of every MCP server's tool definitions, picks and fills the right call for each task, and reports what it saved.",
   "author": {
     "name": "tinyhumans"

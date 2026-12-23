@@ -13,14 +13,14 @@ OpenClaw runs in, then:
 export TOOLROUTER_API_KEY=trk_…
 openclaw mcp set toolrouter '{
   "command": "npx",
-  "args": ["-y", "-p", "@tinyhumansai/toolrouter@^0.6.0", "toolrouter-mcp"],
+  "args": ["-y", "-p", "@tinyhumansai/toolrouter@^0.7.0", "toolrouter-mcp"],
   "env": { "TOOLROUTER_API_KEY": "${TOOLROUTER_API_KEY}", "TOOLROUTER_CLIENT": "openclaw" }
 }'
 openclaw mcp doctor toolrouter --probe
 ```
 
 Or flag by flag: `openclaw mcp add toolrouter --command npx --arg -y --arg -p --arg
-@tinyhumansai/toolrouter@^0.6.0 --arg toolrouter-mcp --env TOOLROUTER_CLIENT=openclaw --env
+@tinyhumansai/toolrouter@^0.7.0 --arg toolrouter-mcp --env TOOLROUTER_CLIENT=openclaw --env
 TOOLROUTER_API_KEY=…` (that writes the key into the config as a literal; `mcp set` with the `${…}`
 form keeps it out of the file). The same entry as config is in
 [`openclaw.config.json`](https://github.com/tinyhumansai/toolrouter/tree/main/integrations/openclaw/openclaw.config.json): merge it into `openclaw.json`.

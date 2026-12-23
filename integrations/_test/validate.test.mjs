@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { APPS, parseContinueYaml, parseToml, read, readJson, ROOT } from "./apps.mjs";
 
-const GATEWAY_ARGS = ["-y", "-p", "@tinyhumansai/toolrouter@^0.6.0", "toolrouter-mcp"];
+const GATEWAY_ARGS = ["-y", "-p", "@tinyhumansai/toolrouter@^0.7.0", "toolrouter-mcp"];
 
 for (const [id, app] of Object.entries(APPS)) {
   test(`${id}: ${app.file} launches the gateway`, () => {

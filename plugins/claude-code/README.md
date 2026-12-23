@@ -78,5 +78,5 @@ project folder, so it finds `.toolrouter.json` there.
 
 `plugins/claude-code/test/e2e.sh` loads a copy of the plugin with `claude -p --plugin-dir` against a live router, with
 a demo MCP server behind the gateway, and checks that Claude calls `route_task` and the `ToolRouter saved ~N tokens`
-line appears. The copy swaps the gateway command for the local build (`@tinyhumansai/toolrouter@^0.6.0` is not on npm
-yet). Needs `TOOLROUTER_API_KEY` and `TOOLROUTER_URL`.
+line appears. The copy swaps the gateway command for the local build, so
+unpublished changes are tested. Needs `TOOLROUTER_API_KEY` and `TOOLROUTER_URL`.

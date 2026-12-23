@@ -14,7 +14,7 @@ Show the user what the tool router has saved them.
    them and say they are estimates; the method is at
    https://toolrouter.tinyhumans.ai/docs/Savings.
 3. If the `savings` tool is not available (an older gateway), run
-   `npx --prefix "$HOME" -y -p @tinyhumansai/toolrouter@^0.6.0 toolrouter savings --days <N>`
+   `npx --prefix "$HOME" -y -p @tinyhumansai/toolrouter@^0.7.0 toolrouter savings --days <N>`
    instead. If it says savings are not available on this router (Portal or an
    older self-hosted server) or the API key is missing, say so and point the
    user at `/toolrouter:setup`.

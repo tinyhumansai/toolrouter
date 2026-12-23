@@ -8,7 +8,7 @@ mcpServers:
     args:
       - "-y"
       - "-p"
-      - "@tinyhumansai/toolrouter@^0.6.0"
+      - "@tinyhumansai/toolrouter@^0.7.0"
       - toolrouter-mcp
     env:
       TOOLROUTER_API_KEY: ${{ secrets.TOOLROUTER_API_KEY }}

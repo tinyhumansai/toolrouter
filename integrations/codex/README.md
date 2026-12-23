@@ -7,7 +7,7 @@ Files: [`integrations/codex`](https://github.com/tinyhumansai/toolrouter/tree/ma
 ## Install
 
 1. Merge [`config.toml`](https://github.com/tinyhumansai/toolrouter/tree/main/integrations/codex/config.toml) into `~/.codex/config.toml` (or a trusted project's `.codex/config.toml`). `env_vars = ["TOOLROUTER_API_KEY"]` forwards the key from your shell; export it (a `trk_…` key from https://toolrouter.tinyhumans.ai/dashboard).
-   Or add it from the CLI (no key forwarding, no approvals): `codex mcp add toolrouter --env TOOLROUTER_CLIENT=codex -- npx -y -p @tinyhumansai/toolrouter@^0.6.0 toolrouter-mcp`.
+   Or add it from the CLI (no key forwarding, no approvals): `codex mcp add toolrouter --env TOOLROUTER_CLIENT=codex -- npx -y -p @tinyhumansai/toolrouter@^0.7.0 toolrouter-mcp`.
 2. Copy [`AGENTS.md`](https://github.com/tinyhumansai/toolrouter/tree/main/integrations/codex/AGENTS.md) into your repo (or append to `~/.codex/AGENTS.md`).
 3. `codex mcp list` shows the server. `route_task`, `find_tools` and `savings` are set to `approval_mode = "approve"` (so `codex exec` can use them; `route_task` only runs reads); `call_tool` keeps Codex's default prompt.
 
@@ -39,7 +39,7 @@ and the `savings` tool (ask "what has the tool router saved?") reports this sess
 days. The usage is attributed to the `codex` client in the dashboard's Analytics. Estimates; method:
 https://toolrouter.tinyhumans.ai/docs/Savings.
 
-> The `@^0.6.0` in the config is the gateway release with the savings tools. If `npx` cannot find it yet, build
+> The `@^0.7.0` in the config is the gateway release that takes labelled values. If `npx` cannot find it yet, build
 > it from [`packages/toolrouter`](https://github.com/tinyhumansai/toolrouter/tree/main/packages/toolrouter) and point `command`/`args` at
 > `node …/packages/toolrouter/dist/cli.js`.
 
