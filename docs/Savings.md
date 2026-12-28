@@ -68,26 +68,40 @@ accuracy are not counted.
    the JSON of each tool's name, description and input schema, 4 characters
    per token. Defaults fill the rest.
 
-### Claude Code
+### How your app loads tools
 
-Claude Code does not read every tool definition: by default it lists only the
-names of MCP tools and looks a definition up when it needs one. So when the
-gateway runs in Claude Code, its baseline counts only what Claude Code reads
-with the same servers connected directly:
+Most agent apps no longer put every tool definition in the prompt. They list
+little up front, look a tool up when they need one, and then read its
+definition. Counting every definition for them would claim savings on text they
+never read. So the gateway counts what the app reads with the same servers
+connected directly, and takes away what it reads with ToolRouter:
 
-- on each of three calls (search, call, answer): the tool names, the servers'
-  instructions, and the tools that ask to be loaded in full;
-- on the last two: one definition it looked up (the catalog's median size).
+- directly, a task takes three calls (search, call, answer). Each reads what is
+  listed up front; the last two also read the definitions the search returned,
+  each counted as the catalog's median size;
+- with ToolRouter it takes two calls where the gateway's tools are always
+  loaded (Claude Code), else the same three.
 
-Against that stand two calls with the gateway's tools and note. Tokens are
-counted at 2.6 characters each, as measured, and priced at $0.10 per million
-(Sonnet's cached input) unless you set `TOOLROUTER_FRONTIER_INPUT_PRICE`. The
-extra call also reads your whole conversation once more; the gateway cannot
-see how long that is, so this saving is left out and the estimate is low.
+| App | Listed up front | Definitions per search | Source |
+|---|---|---|---|
+| Claude Code | tool names, server instructions (2,048 characters), always-load tools | 1 | measured |
+| Codex | server instructions (250 characters), no tool names | 8 | read from its requests (0.142.5 and 0.180.0) |
+| Any other app | tool names | 1 | how Cursor describes it; the lowest estimate |
 
-Before this change the gateway counted every definition for Claude Code too,
-so older totals are much higher. With `ENABLE_TOOL_SEARCH=false` Claude Code
-does load every definition, and the general method applies.
+The app is recognised by the name it gives when it connects. No app says how it
+loads tools, so you can set it: `TOOLROUTER_TOOL_LOADING=all` for an app that
+puts every definition in the prompt (the formula above then applies as it
+stands), `search` for one that does not. `ENABLE_TOOL_SEARCH=false` does the
+same as `all` in Claude Code.
+
+Tokens are counted at 4 characters each (2.6 in Claude Code, as measured) and
+priced at $0.10 per million (Sonnet's cached input) unless you set
+`TOOLROUTER_FRONTIER_INPUT_PRICE`. A skipped call also saves reading your whole
+conversation once more; the gateway cannot see how long that is, so it is left
+out and the estimate is low.
+
+Up to 0.7.0 the gateway counted every definition for every app, so older totals
+are much higher.
 
 Inputs are clamped: `context_tokens` 0–2,000,000; `replacement_tokens`
 0–200,000; `frontier_reads` 1–10; `input_usd_per_mtok` 0–100.

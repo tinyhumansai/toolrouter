@@ -214,13 +214,14 @@ under a short label (`{"thread id": "18f3a1", "message": "See you Monday"}`), an
 the router places them into the tool's arguments. With a server too old to read
 `values`, the gateway writes them into the task.
 
-Every `route_task` sends a `baseline`: `context_tokens` is the estimated size
-of the downstream tool definitions the gateway keeps out of the model's context
-(the JSON of each one's name, description and input schema, 4 characters per
-token), `replacement_tokens` the same estimate over the gateway's own tools.
+Every `route_task` sends a `baseline`: `context_tokens` is what your app would
+read of the downstream tools without the gateway, `replacement_tokens` what it
+reads of the gateway's own. Most apps look tools up instead of loading them all,
+and the gateway counts them that way; set `TOOLROUTER_TOOL_LOADING=all` if yours
+puts every definition in the prompt ([how it is counted](https://toolrouter.tinyhumans.ai/docs/Savings)).
 Set `TOOLROUTER_FRONTIER_MODEL` (else `ANTHROPIC_MODEL` / `CLAUDE_MODEL`) and
-`TOOLROUTER_FRONTIER_INPUT_PRICE` (USD per million input tokens; default the
-server's $3) to describe your model. A `route_task` answer that saved something
+`TOOLROUTER_FRONTIER_INPUT_PRICE` (USD per million input tokens; default
+$0.10, or the server's $3 with `all`) to describe your model. A `route_task` answer that saved something
 ends with `ToolRouter saved ~34.6K tokens (92%, ~$0.10 est.) on this task`.
 
 ```sh

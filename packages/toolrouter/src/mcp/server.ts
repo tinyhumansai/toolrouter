@@ -77,7 +77,7 @@ export function frontierFromEnv(env: NodeJS.ProcessEnv = process.env): FrontierO
 }
 
 /**
- * The savings baseline for a catalog: `context_tokens` over the downstream tools the gateway runs
+ * The savings baseline for an app that loads every definition: `context_tokens` over the downstream tools the gateway runs
  * (hidden from the model; config-only tools stay with the host, so they do not count),
  * `replacement_tokens` over the gateway's own listed tools.
  */
@@ -92,37 +92,81 @@ export function gatewayBaseline(cat: Catalog, frontier: FrontierOptions = {}): B
   };
 }
 
-/** Claude Code cuts a server's instructions here. */
-const CLAUDE_CODE_INSTRUCTIONS_MAX = 2048;
-/** Measured on tool names, instructions and definitions with Sonnet 5.6 (2026-12-28). */
-const CLAUDE_CHARS_PER_TOKEN = 2.6;
+/**
+ * How an app that does not load every tool finds one: it lists little up front, looks the tool up, and only then
+ * reads its definition. Checked 2026-12-28.
+ */
+export interface ToolSearch {
+  /** Tool names are listed up front. */
+  names: boolean;
+  /** Characters kept of each server's instructions. */
+  instructionsMax: number;
+  /** Full definitions one lookup returns. */
+  found: number;
+  /** The gateway's tools marked always-load are in the prompt, so no lookup is needed for them. */
+  alwaysLoad: boolean;
+  charsPerToken: number;
+}
+
+const TOOL_SEARCH: Record<string, ToolSearch> = {
+  // Characters per token measured on names, instructions and definitions with Sonnet 5.6.
+  "claude-code": { names: true, instructionsMax: 2048, found: 1, alwaysLoad: true, charsPerToken: 2.6 },
+  // Read from the requests of Codex 0.142.5 and 0.180.0. The newer one cuts instructions to about 250 characters.
+  "codex-mcp-client": { names: false, instructionsMax: 250, found: 8, alwaysLoad: false, charsPerToken: 4 },
+};
+/** Any other app: tool names up front and one definition per lookup, as Cursor describes it. The lowest estimate. */
+const OTHER_TOOL_SEARCH: ToolSearch = { names: true, instructionsMax: 0, found: 1, alwaysLoad: false, charsPerToken: 4 };
+
 /** Sonnet's cached input price, USD per million tokens: what most of a session's reads of its opening cost. */
-const CLAUDE_CACHED_USD_PER_MTOK = 0.1;
+const CACHED_USD_PER_MTOK = 0.1;
 
 /**
- * The savings baseline for Claude Code, which does not read every definition: it defers MCP tools behind a tool
- * search. With the servers connected directly it reads, on each call, the tool names, the servers' instructions
- * and the tools that ask to be loaded; and it takes three calls per task (search, call, answer), the last two with
- * the definition it found (taken as the catalog's median one). With the router it takes two. The API has one
- * number of reads, so the three are folded into `context_tokens` over the router's two. Left out, so the estimate
- * is low: that the extra call also reads the conversation again, whose length the gateway cannot see.
+ * How the connected app finds tools, by the name it gives when it connects; undefined when it loads every
+ * definition. No app says which it does, so `TOOLROUTER_TOOL_LOADING` (`all` or `search`) settles it.
  */
-export function claudeCodeBaseline(cat: Catalog, services: string[] = [], frontier: FrontierOptions = {}): Baseline {
-  const hidden = cat.entries.filter((e) => e.client);
+export function toolSearchOf(app: string | undefined, env: NodeJS.ProcessEnv = process.env): ToolSearch | undefined {
+  const loading = env.TOOLROUTER_TOOL_LOADING?.trim().toLowerCase();
+  if (loading === "all") return undefined;
+  // Claude Code's own switch.
+  if (loading !== "search" && app === "claude-code" && env.ENABLE_TOOL_SEARCH === "false") return undefined;
+  return TOOL_SEARCH[app ?? ""] ?? OTHER_TOOL_SEARCH;
+}
+
+/**
+ * The savings baseline for an app that looks tools up. With the servers connected directly a task takes three calls
+ * (search, call, answer). Each reads what is listed up front; the last two also read the definitions the lookup
+ * returned (each taken as the catalog's median one). With the router it takes two calls when the gateway's tools are
+ * always loaded, else the same three. The API has one number of reads, so both sides are folded over two. Left out,
+ * so the estimate is low: that a skipped call also saves reading the conversation again, whose length the gateway
+ * cannot see.
+ */
+export function searchBaseline(cat: Catalog, app: ToolSearch, services: string[] = [], frontier: FrontierOptions = {}): Baseline {
   const definition = (e: { name: string; description?: string; inputSchema?: unknown }) =>
     JSON.stringify({ name: e.name, description: e.description ?? "", inputSchema: e.inputSchema ?? { type: "object" } }).length;
-  const sizes = hidden.map((e) => ({ alwaysLoad: e.alwaysLoad, chars: definition({ ...e.tool, inputSchema: e.tool.parameters }), name: `mcp__${e.server}__${e.remoteName}\n`.length }));
-  const instructions = cat.instructions.reduce((n, s) => n + Math.min(s.length, CLAUDE_CODE_INSTRUCTIONS_MAX), 0);
-  const everyCall = instructions + sizes.reduce((n, t) => n + (t.alwaysLoad ? t.chars : t.name), 0);
-  const deferred = sizes.filter((t) => !t.alwaysLoad).map((t) => t.chars).sort((a, b) => a - b);
-  const found = deferred[Math.floor(deferred.length / 2)] ?? 0;
-  const ours = TOOLS.map((t) => ("_meta" in t ? definition(services.length ? listedTools(undefined, services).find((l) => l.name === t.name)! : t) : t.name.length + 18));
-  const tokens = (chars: number) => Math.round(chars / CLAUDE_CHARS_PER_TOKEN);
+  const median = (sizes: number[]) => [...sizes].sort((a, b) => a - b)[Math.floor(sizes.length / 2)] ?? 0;
+  const nameSize = (name: string) => (app.names ? name.length + 1 : 0);
+
+  const direct = cat.entries
+    .filter((e) => e.client)
+    .map((e) => ({ loaded: app.alwaysLoad && e.alwaysLoad, chars: definition({ ...e.tool, inputSchema: e.tool.parameters }), name: nameSize(`mcp__${e.server}__${e.remoteName}`) }));
+  const deferred = direct.filter((t) => !t.loaded).map((t) => t.chars);
+  const directEach =
+    cat.instructions.reduce((n, s) => n + Math.min(s.length, app.instructionsMax), 0) + direct.reduce((n, t) => n + (t.loaded ? t.chars : t.name), 0);
+  const directTotal = 3 * directEach + 2 * Math.min(app.found, deferred.length) * median(deferred);
+
+  const listed = services.length ? listedTools(undefined, services) : TOOLS;
+  const ours = TOOLS.map((t) => ({ loaded: app.alwaysLoad && "_meta" in t, chars: definition(listed.find((l) => l.name === t.name)!), name: nameSize(`mcp__toolrouter__${t.name}`) }));
+  const ourEach = Math.min(gatewayInstructions(services).length, app.instructionsMax) + ours.reduce((n, t) => n + (t.loaded ? t.chars : t.name), 0);
+  // A lookup that returns several finds all of ours; one that returns one finds route_task.
+  const ourFound = app.found >= ours.length ? ours.reduce((n, t) => n + t.chars, 0) : ours.find((_, i) => TOOLS[i]!.name === "route_task")!.chars;
+  const ourTotal = app.alwaysLoad ? 2 * ourEach : 3 * ourEach + 2 * ourFound;
+
+  const perRead = (chars: number) => Math.round(chars / 2 / app.charsPerToken);
   return {
-    context_tokens: tokens((3 * everyCall + 2 * found) / 2),
-    replacement_tokens: tokens(ours.reduce((a, b) => a + b, 0) + gatewayInstructions(services).length),
+    context_tokens: perRead(directTotal),
+    replacement_tokens: perRead(ourTotal),
     frontier_reads: 2,
-    input_usd_per_mtok: frontier.inputUsdPerMtok ?? CLAUDE_CACHED_USD_PER_MTOK,
+    input_usd_per_mtok: frontier.inputUsdPerMtok ?? CACHED_USD_PER_MTOK,
     ...(frontier.model ? { frontier_model: frontier.model } : {}),
   };
 }
@@ -255,10 +299,12 @@ export function createGatewayServer(opts: GatewayOptions): Server {
   const runs = new RunLog((r) => activity.run({ source: r.source, ok: r.ok, ...(r.changed_values ? { changed_values: true } : {}) }));
   const now = opts.now ?? localNow;
   const frontier = opts.frontier ?? frontierFromEnv();
-  // ENABLE_TOOL_SEARCH=false makes Claude Code load every definition, like other clients.
-  const defersTools = () => server.getClientVersion()?.name === "claude-code" && process.env.ENABLE_TOOL_SEARCH !== "false";
+  const toolSearch = () => toolSearchOf(server.getClientVersion()?.name);
   let baseline: Baseline | undefined;
-  const baselineOf = (cat: Catalog) => (baseline ??= defersTools() ? claudeCodeBaseline(cat, opts.services, frontier) : gatewayBaseline(cat, frontier));
+  const baselineOf = (cat: Catalog) => {
+    const app = toolSearch();
+    return (baseline ??= app ? searchBaseline(cat, app, opts.services, frontier) : gatewayBaseline(cat, frontier));
+  };
 
   const server = new Server(
     { name: "toolrouter", version: VERSION },
@@ -313,7 +359,7 @@ export function createGatewayServer(opts: GatewayOptions): Server {
             return { name, description: e?.tool.description, kind: e?.tool.kind, runnable: !!e?.client, input_schema: e?.tool.parameters };
           });
           const answer = JSON.stringify({ tools });
-          const answer_tokens = Math.round(answer.length / (defersTools() ? CLAUDE_CHARS_PER_TOKEN : 4));
+          const answer_tokens = Math.round(answer.length / (toolSearch()?.charsPerToken ?? 4));
           activity.search({ baseline: baselineOf(cat), answer_tokens, ...(after ? { after } : {}) });
           return text(answer);
         }

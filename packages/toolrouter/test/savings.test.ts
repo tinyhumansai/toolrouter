@@ -1,6 +1,6 @@
 import { ActivityReporter } from "../src/mcp/activity.js";
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { RouterSession, ToolRouter, ToolRouterError } from "../src/client.js";
 import {
   addDecision,
@@ -17,7 +17,7 @@ import {
   toolDefinitionTokens,
 } from "../src/savings.js";
 import { buildCatalog } from "../src/mcp/catalog.js";
-import { claudeCodeBaseline, createGatewayServer, frontierFromEnv, gatewayBaseline } from "../src/mcp/server.js";
+import { createGatewayServer, frontierFromEnv, gatewayBaseline, searchBaseline, toolSearchOf } from "../src/mcp/server.js";
 import { VERSION } from "../src/version.js";
 import { clientFor, demoServer, fakeFetch, type Call } from "./fakes.js";
 
@@ -231,6 +231,7 @@ describe("toolrouter savings args", () => {
 });
 
 describe("gateway savings", () => {
+  afterEach(() => vi.unstubAllEnvs());
   async function gateway(route: (c: Call) => object, savingsAnswer: (c: Call) => { status?: number; body?: unknown } | undefined = () => undefined, activity: (c: Call) => { status?: number; body?: unknown } | undefined = () => undefined) {
     const demo = await demoServer();
     const catalog = await buildCatalog(
@@ -251,7 +252,8 @@ describe("gateway savings", () => {
     return { call, client, catalog, f };
   }
 
-  it("estimates the hidden downstream tools and the gateway's own tools", async () => {
+  it("counts every hidden definition for an app that loads them all", async () => {
+    vi.stubEnv("TOOLROUTER_TOOL_LOADING", "all");
     const g = await gateway(() => ({ decision: "call", tool: "gh_list_issues", args: { repo: "a/b" }, kind: "read" }));
     const listed = (await g.client.listTools()).tools;
     const hidden = g.catalog.entries.filter((e) => e.client).map((e) => ({ name: e.tool.name, description: e.tool.description, inputSchema: e.tool.parameters }));
@@ -285,14 +287,39 @@ describe("gateway savings", () => {
         callTool: async () => ({}),
         getInstructions: () => instructions,
       }));
-    const base = claudeCodeBaseline(await catalogOf(false));
+    const claude = (cat: Awaited<ReturnType<typeof catalogOf>>, frontier = {}) => searchBaseline(cat, toolSearchOf("claude-code", {})!, [], frontier);
+    const base = claude(await catalogOf(false));
     expect(base.context_tokens!).toBeLessThan(300); // the big definition is deferred, and not the median one
     expect(base).toMatchObject({ frontier_reads: 2, input_usd_per_mtok: 0.1 });
-    expect(claudeCodeBaseline(await catalogOf(false), [], { inputUsdPerMtok: 2 }).input_usd_per_mtok).toBe(2);
+    expect(claude(await catalogOf(false), { inputUsdPerMtok: 2 }).input_usd_per_mtok).toBe(2);
     // Read on three calls, folded over two: the catalog keeps 16,000 characters of it, 6,150 tokens, so about 9,200.
-    expect(claudeCodeBaseline(await catalogOf(true)).context_tokens! - base.context_tokens!).toBeGreaterThan(9_000);
+    expect(claude(await catalogOf(true)).context_tokens! - base.context_tokens!).toBeGreaterThan(9_000);
     // Claude Code cuts instructions at 2,048 characters.
-    expect(Math.abs(claudeCodeBaseline(await catalogOf(false, big)).context_tokens! - base.context_tokens! - (1.5 * 2048) / 2.6)).toBeLessThan(1.5);
+    expect(Math.abs(claude(await catalogOf(false, big)).context_tokens! - base.context_tokens! - (1.5 * 2048) / 2.6)).toBeLessThan(1.5);
+  });
+
+  it("knows how each app finds tools, takes the low estimate for others, and lets the environment decide", () => {
+    expect(toolSearchOf("claude-code", {})).toMatchObject({ alwaysLoad: true, found: 1 });
+    expect(toolSearchOf("codex-mcp-client", {})).toMatchObject({ names: false, found: 8 });
+    expect(toolSearchOf("some-app", {})).toEqual(toolSearchOf(undefined, {}));
+    expect(toolSearchOf("claude-code", { ENABLE_TOOL_SEARCH: "false" })).toBeUndefined();
+    expect(toolSearchOf("codex-mcp-client", { ENABLE_TOOL_SEARCH: "false" })).toBeDefined(); // Claude Code's switch only
+    expect(toolSearchOf("some-app", { TOOLROUTER_TOOL_LOADING: "all" })).toBeUndefined();
+    expect(toolSearchOf("claude-code", { TOOLROUTER_TOOL_LOADING: "search", ENABLE_TOOL_SEARCH: "false" })).toBeDefined();
+  });
+
+  it("counts for Codex the server notes and the eight definitions a lookup returns, on both sides", async () => {
+    const catalog = await buildCatalog({ mcpServers: { a: { command: "x" } } }, async () => ({
+      listTools: async () => ({ tools: Array.from({ length: 20 }, (_, i) => ({ name: `t${i}`, description: "d".repeat(4000), inputSchema: { type: "object" } })) }),
+      callTool: async () => ({}),
+      getInstructions: () => "n".repeat(5000),
+    }));
+    const b = searchBaseline(catalog, toolSearchOf("codex-mcp-client", {})!);
+    // Three calls with 250 characters of the note, two with eight definitions of about 4,060, over two reads and 4 characters a token.
+    expect(Math.abs(b.context_tokens! - (3 * 250 + 2 * 8 * 4060) / 8)).toBeLessThan(40);
+    const other = searchBaseline(catalog, toolSearchOf("some-app", {})!);
+    expect(other.context_tokens!).toBeLessThan(b.context_tokens! / 6); // one definition per lookup
+    expect(other.replacement_tokens!).toBeLessThan(b.replacement_tokens!);
   });
 
   it("appends the savings line to a route_task answer", async () => {
@@ -346,7 +373,7 @@ describe("gateway savings", () => {
     await g.call("call_tool", { name: "gh_create_issue", arguments: { title: "secret", repo: "a/b" } });
     const r = await g.call("savings", {});
     expect(reports.flatMap((b) => b.runs)).toEqual([{ source: "route", ok: true }, { source: "search", ok: true }]);
-    const b = gatewayBaseline(g.catalog, { model: "claude-sonnet-4-5", inputUsdPerMtok: 3 });
+    const b = searchBaseline(g.catalog, toolSearchOf("test")!, [], { model: "claude-sonnet-4-5", inputUsdPerMtok: 3 });
     const searches = reports.flatMap((x) => x.searches);
     expect(searches).toEqual([
       { baseline: b, answer_tokens: Math.round(found.content[0].text.length / 4) },
