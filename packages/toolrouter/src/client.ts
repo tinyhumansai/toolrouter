@@ -16,8 +16,10 @@ import type {
   ShortlistRequest,
   Tool,
   Usage,
+  ActivityRequest,
+  Savings,
 } from "./types.js";
-import { addDecision, emptySavings, type SessionSavings } from "./savings.js";
+import { addDecision, addSearch, emptySavings, type SessionSavings } from "./savings.js";
 import { VERSION } from "./version.js";
 
 /**
@@ -159,7 +161,18 @@ export class ToolRouter {
     return d;
   }
 
-  /** Savings of every route this client made in this process, summed (estimates). */
+  /**
+   * Report what the caller did with the router's answers: the tools it ran, and the searches it read.
+   * Free of charge, and needs an API key. The searches' savings are added to `savings()`. A router
+   * without the endpoint answers 404.
+   */
+  async activity(req: ActivityRequest): Promise<Savings[]> {
+    const saved = (await this.request<{ savings?: Savings[] }>("POST", "/activity", req))?.savings ?? [];
+    for (const s of saved) addSearch(this.tally, s);
+    return saved;
+  }
+
+  /** Savings of every route this client made in this process, and the searches it reported, summed (estimates). */
   savings(): SessionSavings {
     return { ...this.tally };
   }

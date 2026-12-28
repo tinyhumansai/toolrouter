@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -7,7 +7,7 @@ import { loadConfig } from "../src/mcp/catalog.js";
 
 function setup() {
   const dir = mkdtempSync(join(tmpdir(), "toolrouter-claude-"));
-  const paths: Paths = { claudeJson: join(dir, ".claude.json"), gatewayConfig: join(dir, "tr", "config.json"), backup: join(dir, "tr", "takeover.json") };
+  const paths: Paths = { claudeJson: join(dir, ".claude.json"), gatewayConfig: join(dir, "tr", "config.json"), backup: join(dir, "tr", "takeover.json"), settings: join(dir, "settings.json") };
   writeFileSync(
     paths.claudeJson,
     JSON.stringify({
@@ -65,6 +65,39 @@ describe("takeover plan", () => {
     expect(JSON.parse(calls[0]!.args[3]!)).toEqual({ type: "stdio", command: "npx", args: ["-y", "gh-mcp"], env: { GITHUB_TOKEN: "t" } });
     expect(Object.keys(JSON.parse(readFileSync(paths.gatewayConfig, "utf8")).mcpServers)).toEqual(["db"]);
     expect(JSON.parse(readFileSync(paths.backup, "utf8")).moved.map((m: any) => m.name)).toEqual(["db"]);
+  });
+
+  it("hides the direct servers at a moved address, and restore shows them again", async () => {
+    const { paths, run } = setup();
+    const url = "https://mcp.linear.app/mcp";
+    const before = { theme: "dark", permissions: { deny: ["Bash(rm *)"] }, deniedMcpServers: [{ serverName: "theirs" }] };
+    writeFileSync(paths.settings, JSON.stringify(before));
+    const settings = () => JSON.parse(readFileSync(paths.settings, "utf8"));
+    await takeover(plan({ paths, only: ["github", "linear"] }), paths, run);
+    expect(settings()).toEqual({ ...before, deniedMcpServers: [{ serverName: "theirs" }, { serverUrl: url }] });
+    await restore(paths, undefined, run);
+    expect(settings()).toEqual(before);
+  });
+
+  it("does not hide an address the user already hides, one a project still uses, or anything when the settings cannot be read", async () => {
+    const url = "https://mcp.linear.app/mcp";
+    const mine = setup();
+    writeFileSync(mine.paths.settings, JSON.stringify({ deniedMcpServers: [{ serverUrl: url }] }));
+    await takeover(plan({ paths: mine.paths, only: ["linear"] }), mine.paths, mine.run);
+    await restore(mine.paths, undefined, mine.run);
+    expect(JSON.parse(readFileSync(mine.paths.settings, "utf8"))).toEqual({ deniedMcpServers: [{ serverUrl: url }] });
+
+    const project = setup();
+    const cfg = JSON.parse(readFileSync(project.paths.claudeJson, "utf8"));
+    cfg.projects["/work/other"] = { mcpServers: { linear2: { type: "http", url } } };
+    writeFileSync(project.paths.claudeJson, JSON.stringify(cfg));
+    await takeover(plan({ paths: project.paths, only: ["linear"] }), project.paths, project.run);
+    expect(existsSync(project.paths.settings)).toBe(false);
+
+    const broken = setup();
+    writeFileSync(broken.paths.settings, "{ not json");
+    expect(await takeover(plan({ paths: broken.paths, only: ["linear"] }), broken.paths, broken.run)).toEqual(["linear"]);
+    expect(readFileSync(broken.paths.settings, "utf8")).toBe("{ not json");
   });
 
   it("restores the others when Claude Code refuses one, and keeps that one for another try", async () => {

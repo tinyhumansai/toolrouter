@@ -27,6 +27,7 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { defaultPaths, describePlan, plan, probe, restore, takeover } from "./claude.js";
 import { ToolRouter } from "./client.js";
+import { ActivityReporter } from "./mcp/activity.js";
 import { buildCatalog, loadConfig, writeCatalogCache } from "./mcp/catalog.js";
 import { login } from "./mcp/oauth.js";
 import { serverOAuth } from "./mcp/providers.js";
@@ -89,7 +90,7 @@ switch (cmd) {
       moved.length
         ? `\nMoved behind the router: ${moved.join(", ")}.\nGateway config: ${paths.gatewayConfig}\nBackup: ${paths.backup}\n` +
             (signIns.length ? `Sign in to these once:\n${signIns.join("\n")}\n` : "") +
-            "Restart Claude Code to apply. Undo with: toolrouter-mcp restore"
+            "Restart Claude Code to apply: new sessions then use the router for these by themselves. Undo with: toolrouter-mcp restore"
         : "\nNothing to move.",
     );
     break;
@@ -162,9 +163,13 @@ async function serve(configPath?: string): Promise<void> {
     },
     (err) => console.error(`toolrouter-mcp: catalog failed: ${err}`),
   );
-  const server = createGatewayServer({ catalog, router: new ToolRouter({ client: process.env.TOOLROUTER_CLIENT || "mcp" }), execute: policy, scope: config.scope });
+  const services = Object.entries(config.mcpServers ?? {}).filter(([, c]) => !c.disabled).map(([n]) => n);
+  const router = new ToolRouter({ client: process.env.TOOLROUTER_CLIENT || "mcp" });
+  const activity = new ActivityReporter(router);
+  const server = createGatewayServer({ catalog, router, execute: policy, scope: config.scope, services, activity });
   await server.connect(new StdioServerTransport());
   const shutdown = async () => {
+    await Promise.race([activity.flush(), new Promise((r) => setTimeout(r, 1500))]);
     await (await catalog.catch(() => undefined))?.close();
     process.exit(0);
   };

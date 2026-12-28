@@ -108,6 +108,30 @@ export interface Savings {
   net_saved_usd: number;
 }
 
+/** One tool the client ran, for the account's counts. It names no tool and holds no value. */
+export interface ActivityRun {
+  /** How the tool was found: by `route`, an `agent` answer's suggestion, `search`, a `repeat` of an earlier run, or `direct`. */
+  source: "route" | "agent" | "search" | "repeat" | "direct";
+  ok: boolean;
+  /** A routed call was run with other values than the router's. */
+  changed_values?: boolean;
+}
+
+/** One search (`find_tools`), for the savings estimate. */
+export interface ActivitySearch {
+  /** As in a route request; `context_tokens` is required. */
+  baseline: Baseline;
+  /** Tokens of the answer the frontier model read. */
+  answer_tokens: number;
+  /** What came before it for the same task. */
+  after?: "agent" | "search";
+}
+
+export interface ActivityRequest {
+  runs?: ActivityRun[];
+  searches?: ActivitySearch[];
+}
+
 /** Savings summed over a period (`GET /savings`) for the whole account. */
 export interface SavingsTotals {
   requests: number;
@@ -123,6 +147,12 @@ export interface SavingsTotals {
   baseline_tokens?: number;
   /** `tokens_saved / baseline_tokens * 100`, one decimal. Older servers omit it: use `pctSaved()`. */
   pct_saved?: number;
+  /** The part of `tokens_saved` that came from searches (`find_tools`). Older servers omit this and the counts below. */
+  search_tokens_saved?: number;
+  searches?: number;
+  /** Tools the account's clients ran, and how many of them failed. */
+  runs?: number;
+  runs_failed?: number;
 }
 
 /** One client's share of a savings report. */

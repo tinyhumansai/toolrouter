@@ -68,8 +68,41 @@ accuracy are not counted.
    the JSON of each tool's name, description and input schema, 4 characters
    per token. Defaults fill the rest.
 
+### Claude Code
+
+Claude Code does not read every tool definition: by default it lists only the
+names of MCP tools and looks a definition up when it needs one. So when the
+gateway runs in Claude Code, its baseline counts only what Claude Code reads
+with the same servers connected directly:
+
+- on each of three calls (search, call, answer): the tool names, the servers'
+  instructions, and the tools that ask to be loaded in full;
+- on the last two: one definition it looked up (the catalog's median size).
+
+Against that stand two calls with the gateway's tools and note. Tokens are
+counted at 2.6 characters each, as measured, and priced at $0.10 per million
+(Sonnet's cached input) unless you set `TOOLROUTER_FRONTIER_INPUT_PRICE`. The
+extra call also reads your whole conversation once more; the gateway cannot
+see how long that is, so this saving is left out and the estimate is low.
+
+Before this change the gateway counted every definition for Claude Code too,
+so older totals are much higher. With `ENABLE_TOOL_SEARCH=false` Claude Code
+does load every definition, and the general method applies.
+
 Inputs are clamped: `context_tokens` 0–2,000,000; `replacement_tokens`
 0–200,000; `frontier_reads` 1–10; `input_usd_per_mtok` 0–100.
+
+### Searches (`find_tools`)
+
+A `find_tools` search saves too: the definitions stay out of the prompt. It
+saves less than a routed task, because one more call reads the router's tools
+and the search's answer stays in the prompt. Only the first search of a task
+counts the saving; later ones only cost, so a search can lower the total.
+Running a tool with `call_tool` saves nothing by itself: the saving was counted
+when the tool was found.
+
+The gateway reports searches, and each tool it runs, in the background. It sends
+how the tool was found and whether it worked: no tool names, values or results.
 
 ## In the dashboard
 
@@ -79,6 +112,8 @@ Inputs are clamped: `context_tokens` 0–2,000,000; `replacement_tokens`
 - **Savings rate** (`pct_saved`): `tokens_saved / baseline_tokens`, where `baseline_tokens`
   is what the frontier would have read (`context_tokens * frontier_reads`,
   summed).
+- **Tools run**: every tool the gateway ran, by how it was found, from version
+  0.8.0. Needs an API key.
 - **Router spend**: the model cost the router charged ([[Billing]]).
 
 The request shapes are in [[HTTP API|HTTP-API]].

@@ -319,7 +319,15 @@ with `claude mcp add-json`.
   sign-ins alone. This includes Google's servers, signed in to with a client of
   your own (`claude mcp add --client-id …`).
 - **claude.ai connectors** and other plugins' servers are not in
-  `~/.claude.json` and are never touched.
+  `~/.claude.json`, so they cannot move. When one has the same address as a
+  moved user-scope server, Claude Code would have two ways to that service, so
+  takeover hides it in Claude Code only (`deniedMcpServers` in
+  `~/.claude/settings.json`); `restore` shows it again. Do not block it with a
+  `permissions.deny` rule instead: Claude takes that as "do not use this
+  service" and avoids the router too.
+
+Nothing else is needed for Claude to use the router: each new or restarted
+session is told which services are behind it when the gateway connects.
 
 ### Library use
 

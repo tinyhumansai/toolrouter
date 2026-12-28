@@ -95,6 +95,28 @@ savings over the window.
 `pct_saved` is `tokens_saved / baseline_tokens * 100` (one decimal, 0 when the
 baseline is 0); on a total it is the ratio of the sums. See [[Savings]].
 
+Newer servers add `search_tokens_saved`, `searches`, `runs`, `runs_failed` and
+the runs by how the tool was found (`runs_route`, `runs_agent`, `runs_search`,
+`runs_repeat`, `runs_direct`) to the total, and `runs` to each client.
+
+## Activity
+
+`POST /activity`, with an API key: what your client did that the router cannot
+see. Free of charge. At most 100 of each per report.
+
+```json
+{
+  "runs": [{ "source": "route", "ok": true }],
+  "searches": [{ "baseline": { "context_tokens": 18234, "replacement_tokens": 910 }, "answer_tokens": 2100 }]
+}
+```
+
+`source` is `route`, `agent`, `search`, `repeat` or `direct`; add
+`"changed_values": true` when a routed call ran with other values. A search's
+`after` is `agent` or `search` when one of those came before it for the same
+task. The answer has the savings of each search: `{ "savings": [...] }`. The MCP
+gateway does this for you.
+
 ## Billing errors
 
 A request on an account with no credit left answers 402. Top up on the

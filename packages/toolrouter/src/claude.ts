@@ -16,8 +16,10 @@
  * `toolrouter-mcp login <name>` once; one that cannot be reached stays. Google's servers look
  * open but refuse every call, so they are known by address, not by the probe. So does a stdio
  * server whose command is not installed.
- * claude.ai connectors and plugin servers are not in `~/.claude.json` and are
- * never touched.
+ * claude.ai connectors and plugin servers are not in `~/.claude.json`, so they
+ * cannot move. But one for the same address as a moved server would leave
+ * Claude with two ways to it, so takeover hides it (`hideDirect`), and
+ * `restore` shows it again.
  */
 import { execFile } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -65,13 +67,16 @@ export interface Paths {
   gatewayConfig: string;
   /** The backup of moved entries, beside the gateway config. */
   backup: string;
+  /** Claude Code's user settings, default `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`). */
+  settings: string;
 }
 
 export function defaultPaths(env: NodeJS.ProcessEnv = process.env): Paths {
   const home = homedir();
   const claudeJson = env.CLAUDE_CONFIG_DIR ? join(env.CLAUDE_CONFIG_DIR, ".claude.json") : join(home, ".claude.json");
   const gatewayConfig = env.TOOLROUTER_CONFIG || join(env.XDG_CONFIG_HOME || join(home, ".config"), "toolrouter", "config.json");
-  return { claudeJson, gatewayConfig, backup: join(dirname(gatewayConfig), "takeover.json") };
+  const settings = join(env.CLAUDE_CONFIG_DIR || join(home, ".claude"), "settings.json");
+  return { claudeJson, gatewayConfig, backup: join(dirname(gatewayConfig), "takeover.json"), settings };
 }
 
 /** True for an entry that runs the gateway itself. */
@@ -196,7 +201,8 @@ export const runClaude: ClaudeRunner = (args, cwd) =>
   });
 
 interface Backup {
-  moved: Array<{ name: string; scope: Scope; project?: string; entry: ClaudeServer; gatewayName: string; at: string }>;
+  /** `hid`: takeover hid Claude Code's direct servers at this address, so restore shows them again. */
+  moved: Array<{ name: string; scope: Scope; project?: string; entry: ClaudeServer; gatewayName: string; at: string; hid?: string }>;
 }
 
 function readJson<T>(path: string, empty: T): T {
@@ -207,6 +213,49 @@ function writePrivate(path: string, value: unknown): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify(value, null, 2) + "\n", { mode: 0o600 });
   chmodSync(path, 0o600); // entries can hold tokens, as they did in ~/.claude.json
+}
+
+interface ClaudeSettings {
+  deniedMcpServers?: Array<{ serverUrl?: string; serverName?: string }>;
+}
+
+/** Read, change and write Claude Code's settings. False, and nothing written, when they cannot be read or `change` says no. */
+function editSettings(path: string, change: (s: ClaudeSettings) => boolean): boolean {
+  try {
+    const settings = readJson<ClaudeSettings>(path, {});
+    if (!change(settings)) return false;
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, JSON.stringify(settings, null, 2) + "\n");
+    return true;
+  } catch {
+    return false; // not worth failing a takeover: Claude only keeps a second way to the service
+  }
+}
+
+/**
+ * Hide other direct servers at a moved server's address, such as the claude.ai connector for the same service.
+ * `deniedMcpServers` keeps them out of the session. A `permissions.deny` rule would not do: Claude reads it as
+ * "the user blocked this service" and then avoids the router too.
+ */
+function hideDirect(paths: Paths, url: string): boolean {
+  // A project's own entry for this address (say, for another account) did not move, so it must keep working.
+  const projects = readJson<{ projects?: Record<string, { mcpServers?: Record<string, ClaudeServer> }> }>(paths.claudeJson, {}).projects ?? {};
+  if (Object.values(projects).some((p) => Object.values(p.mcpServers ?? {}).some((e) => e.url === url))) return false;
+  return editSettings(paths.settings, (s) => {
+    if (s.deniedMcpServers?.some((d) => d.serverUrl === url)) return false; // the user's own rule: not ours to undo
+    s.deniedMcpServers = [...(s.deniedMcpServers ?? []), { serverUrl: url }];
+    return true;
+  });
+}
+
+function showDirect(paths: Paths, url: string): void {
+  editSettings(paths.settings, (s) => {
+    const left = (s.deniedMcpServers ?? []).filter((d) => d.serverUrl !== url);
+    if (left.length === s.deniedMcpServers?.length) return false;
+    if (left.length) s.deniedMcpServers = left;
+    else delete s.deniedMcpServers;
+    return true;
+  });
 }
 
 /**
@@ -241,6 +290,10 @@ export async function takeover(items: PlanItem[], paths: Paths, run: ClaudeRunne
     }
     await run(["mcp", "remove", i.name, "-s", i.scope], i.project);
     moved.push(names.get(i)!);
+    if (i.scope === "user" && i.entry.url && hideDirect(paths, i.entry.url)) {
+      backup.moved.find((m) => m.scope === "user" && m.name === i.name)!.hid = i.entry.url;
+      writePrivate(paths.backup, backup);
+    }
   }
   return moved;
 }
@@ -262,6 +315,8 @@ export async function restore(paths: Paths, only?: string[], run: ClaudeRunner =
   const failed: RestoreResult["failed"] = [];
   const signIn: string[] = [];
   for (const m of back) {
+    // First: Claude Code refuses to add a server its settings hide.
+    if (m.hid) showDirect(paths, m.hid);
     try {
       await run(["mcp", "add-json", m.name, JSON.stringify(m.entry), "-s", m.scope], m.project);
     } catch (err) {

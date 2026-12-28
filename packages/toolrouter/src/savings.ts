@@ -3,16 +3,18 @@
  * computes each request's `savings`; this module tallies them per process and formats them.
  * Every figure is an estimate. Method: https://toolrouter.tinyhumans.ai/docs/Savings
  */
-import type { Decision, SavingsReport } from "./types.js";
+import type { Decision, Savings, SavingsReport } from "./types.js";
 
 export const SAVINGS_METHOD_URL = "https://toolrouter.tinyhumans.ai/docs/Savings";
 
-/** Savings of the routes made by one client (one process), summed. */
+/** Savings of the routes and searches made by one client (one process), summed. */
 export interface SessionSavings {
   routes: number;
   calls: number;
   clarify: number;
   agent: number;
+  /** Searches (`find_tools`) reported with `ToolRouter.activity`. */
+  searches: number;
   tokens_saved: number;
   /** What the frontier model would have read without the router: `context_tokens * frontier_reads`, summed over the routes. */
   baseline_tokens: number;
@@ -29,6 +31,7 @@ export const emptySavings = (): SessionSavings => ({
   calls: 0,
   clarify: 0,
   agent: 0,
+  searches: 0,
   tokens_saved: 0,
   baseline_tokens: 0,
   cost_saved_usd: 0,
@@ -42,8 +45,16 @@ export function addDecision(t: SessionSavings, d: Decision): void {
   if (d.decision === "call") t.calls++;
   else if (d.decision === "clarify") t.clarify++;
   else t.agent++;
-  const s = d.savings;
-  if (!s) return;
+  if (d.savings) addSavings(t, d.savings);
+}
+
+/** Add one search's savings to a tally (in place). They can be negative. */
+export function addSearch(t: SessionSavings, s: Savings): void {
+  t.searches++;
+  addSavings(t, s);
+}
+
+function addSavings(t: SessionSavings, s: Savings): void {
   t.tokens_saved += num(s.tokens_saved);
   t.baseline_tokens += num(s.context_tokens) * num(s.frontier_reads);
   t.pct_saved = pctSaved({ tokens_saved: t.tokens_saved, baseline_tokens: t.baseline_tokens });
@@ -131,9 +142,9 @@ export function savingsLine(d: Pick<Decision, "savings">): string {
 
 /** "This session: 3 routes, ~41.2K tokens saved (68%, ~$0.12 est.)." */
 export function formatSessionSavings(t: SessionSavings): string {
-  if (!t.routes) return "This session: no routed tasks yet.";
+  if (!t.routes && !t.searches) return "This session: no routed tasks yet.";
   return (
-    `This session: ${t.routes} route${t.routes === 1 ? "" : "s"} (${t.calls} call, ${t.clarify} clarify, ${t.agent} agent), ` +
+    `This session: ${t.routes} route${t.routes === 1 ? "" : "s"} (${t.calls} call, ${t.clarify} clarify, ${t.agent} agent)${t.searches ? ` and ${t.searches} find_tools search${t.searches === 1 ? "" : "es"}` : ""}, ` +
     `~${formatTokens(t.tokens_saved)} tokens saved (${withPct(t.baseline_tokens > 0 ? pctSaved({ tokens_saved: t.tokens_saved, baseline_tokens: t.baseline_tokens }) : undefined)}~${formatUsd(t.cost_saved_usd)} est.` +
     (t.router_cost_usd ? `, ~${formatUsd(t.net_saved_usd)} net of ${formatUsd(t.router_cost_usd)} router cost` : "") +
     `).`
@@ -147,7 +158,8 @@ export function formatSavingsReport(r: SavingsReport, days: number): string {
   const lines = [
     `Last ${days} day${days === 1 ? "" : "s"} (${day(r.from)} to ${day(r.to)}): ~${formatTokens(t.tokens_saved)} tokens saved${pct ? ` (${pct})` : ""}, ` +
       `~${formatUsd(t.cost_saved_usd)} est. (${formatUsd(t.net_saved_usd)} net of ${formatUsd(t.router_cost_usd)} router cost), ` +
-      `over ${t.routes} route${t.routes === 1 ? "" : "s"} (${t.calls} call, ${t.clarify} clarify, ${t.agent} agent).`,
+      `over ${t.routes} route${t.routes === 1 ? "" : "s"} (${t.calls} call, ${t.clarify} clarify, ${t.agent} agent)${t.searches ? ` and ${t.searches} search${t.searches === 1 ? "" : "es"}` : ""}.` +
+      (t.runs ? ` Tools run: ${t.runs}${t.runs_failed ? ` (${t.runs_failed} failed)` : ""}.` : ""),
   ];
   const clients = Object.entries(r.clients ?? {}).sort((a, b) => b[1].tokens_saved - a[1].tokens_saved);
   for (const [name, c] of clients)
