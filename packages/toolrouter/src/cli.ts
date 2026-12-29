@@ -19,8 +19,8 @@
  *   (https://portal.tinyhumans.ai, `ptl_…` keys) and a self-hosted router work too.
  * - `TOOLROUTER_CONFIG`: one config file instead of `~/.config/toolrouter/config.json` + `./.toolrouter.json`.
  * - `TOOLROUTER_EXECUTE`: `reads` (default), `all` or `none`; overrides the config's `execute`.
- * - `TOOLROUTER_CLIENT`: the client name sent as `X-ToolRouter-Client` (the Claude Code plugin sets
- *   `claude-code`; default `mcp` for the gateway, `cli` for commands).
+ * - `TOOLROUTER_CLIENT`: the client name sent as `X-ToolRouter-Client`. Default for the
+ *   gateway: the name the app gives when it connects (`claude-code`, `codex`), else `mcp`; `cli` for commands.
  * - `TOOLROUTER_FRONTIER_MODEL` (else `ANTHROPIC_MODEL` / `CLAUDE_MODEL`) and
  *   `TOOLROUTER_FRONTIER_INPUT_PRICE` (USD per million input tokens): the savings baseline's model.
  */
@@ -31,7 +31,7 @@ import { ActivityReporter } from "./mcp/activity.js";
 import { buildCatalog, loadConfig, writeCatalogCache } from "./mcp/catalog.js";
 import { login } from "./mcp/oauth.js";
 import { serverOAuth } from "./mcp/providers.js";
-import { createGatewayServer, VERSION } from "./mcp/server.js";
+import { createGatewayServer, nameClientAfterApp, VERSION } from "./mcp/server.js";
 import { formatSavingsReport, parseSavingsArgs, SAVINGS_METHOD_URL } from "./savings.js";
 import type { ExecutePolicy } from "./shim.js";
 
@@ -167,6 +167,7 @@ async function serve(configPath?: string): Promise<void> {
   const router = new ToolRouter({ client: process.env.TOOLROUTER_CLIENT || "mcp" });
   const activity = new ActivityReporter(router);
   const server = createGatewayServer({ catalog, router, execute: policy, scope: config.scope, services, activity });
+  if (!process.env.TOOLROUTER_CLIENT) nameClientAfterApp(server, router);
   await server.connect(new StdioServerTransport());
   const shutdown = async () => {
     await Promise.race([activity.flush(), new Promise((r) => setTimeout(r, 1500))]);

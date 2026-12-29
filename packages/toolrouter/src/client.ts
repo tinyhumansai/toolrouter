@@ -104,8 +104,8 @@ export class ToolRouter {
   readonly baseUrl: string;
   /** Whether `shortlist` and `getRoute` exist on this server (see `ToolRouterOptions.shortlist`). */
   readonly hasShortlist: boolean;
-  /** The `X-ToolRouter-Client` value sent with every request. */
-  readonly client: string;
+  /** The `X-ToolRouter-Client` value sent with every request. The gateway sets it once it knows the connected app. */
+  client: string;
   private readonly apiKey?: string;
   private readonly tally = emptySavings();
   private readonly headers: Record<string, string>;

@@ -20,7 +20,7 @@
  */
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { RouterSession, ToolRouter, ToolRouterError } from "../client.js";
+import { clientId, RouterSession, ToolRouter, ToolRouterError } from "../client.js";
 import { act, type ExecutePolicy, type TaskOutcome } from "../shim.js";
 import { formatSavingsReport, formatSessionSavings, parseDays, SAVINGS_METHOD_URL, savingsLine, toolDefinitionTokens } from "../savings.js";
 import type { Baseline, SavingsReport, Scope } from "../types.js";
@@ -292,6 +292,24 @@ interface ToolResult {
   content: Content[];
   isError?: boolean;
   [k: string]: unknown;
+}
+/** Codex connects under another name than its setup guide gives as `TOOLROUTER_CLIENT`. */
+const CLIENT_NAMES: Record<string, string> = { "codex-mcp-client": "codex" };
+
+/**
+ * The client name for the connected app, from the name it gives when it connects: in the server's form
+ * (`[a-z0-9-]`, at most 32), so it is also safe in a header. `mcp` when it gives none.
+ */
+export function clientNameOf(app: string | undefined): string {
+  const name = (app ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 33).replace(/^-/, "").slice(0, 32).replace(/-$/, "");
+  return CLIENT_NAMES[name] ?? (name || "mcp");
+}
+
+/** Send the connected app's name with every request to the router, so its savings are counted under it. */
+export function nameClientAfterApp(server: Server, router: ToolRouter): void {
+  server.oninitialized = () => {
+    router.client = clientId(clientNameOf(server.getClientVersion()?.name));
+  };
 }
 
 const text = (t: string, isError = false): ToolResult => ({ content: [{ type: "text", text: t }], ...(isError ? { isError } : {}) });
