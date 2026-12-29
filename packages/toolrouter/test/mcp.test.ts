@@ -73,8 +73,8 @@ describe("gateway server", () => {
     const server = createGatewayServer({ catalog: new Promise(() => {}), router: new ToolRouter({ baseUrl: "http://r" }), services: ["github", "notion"] });
     const client = await clientFor(server);
     const said = client.getInstructions();
-    expect(said).toContain("Services connected through this server: github, notion.");
-    expect(gatewayInstructions([])).not.toContain("Services connected");
+    expect(said).toContain("the user's connected services: github, notion.");
+    expect(gatewayInstructions([])).not.toContain("command-line");
     // Nor does tools/list wait for it: this catalog never comes.
     const tools = (await client.listTools(undefined, { timeout: 1000 })).tools;
     expect(tools.find((t) => t.name === "route_task")?.description).toContain("Connected services: github, notion.");
@@ -83,6 +83,18 @@ describe("gateway server", () => {
   it("asks for route_task before a service's command-line client, which Claude Code's own prompt prefers for GitHub", () => {
     expect(gatewayInstructions(["github"])).toContain("call route_task first, not the command-line tool");
     expect(gatewayInstructions([])).not.toContain("command-line tool");
+  });
+
+  it("says which services and to call route_task first within 250 characters, where Codex cuts the note", () => {
+    const many = ["github", "notion", ...Array.from({ length: 1000 }, (_, i) => `service-number-${i}`)];
+    for (const services of [["github", "notion"], many]) {
+      const start = gatewayInstructions(services).slice(0, 250);
+      expect(start).toContain("github, notion");
+      expect(start).toContain("call route_task first, not a command-line tool.");
+    }
+    // Names left out of the start are listed further down, once.
+    expect(gatewayInstructions(many)).toContain("service-number-20,");
+    expect(gatewayInstructions(["github", "notion"]).match(/notion/g)).toHaveLength(1);
   });
 
   it("keeps the instructions under Claude Code's limit with a thousand services", () => {

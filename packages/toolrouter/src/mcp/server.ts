@@ -177,25 +177,32 @@ export function servicesLine(cat: Catalog): string {
   return parts.length ? `Connected services: ${parts.join(", ")}.` : "";
 }
 
-/** "github, notion", cut to a count when there are too many to name. */
-function nameServices(services: string[]): string {
+/** "github, notion", cut to a count when the names take more than `room` characters. */
+function nameServices(services: string[], room = 1000): string {
   let shown = 0;
-  for (let length = 0; shown < services.length && (length += services[shown]!.length + 2) <= 1200; ) shown++;
+  for (let length = 0; shown < services.length && (length += services[shown]!.length + 2) <= room; ) shown++;
   const more = services.length - shown;
   return `${services.slice(0, shown).join(", ")}${more ? `${shown ? " and " : ""}${more} more (find_tools searches them)` : ""}`;
 }
 
+/** Room for names in the note's first sentences, so that those stay under 250 characters. */
+const LEAD_NAMES = 80;
+
 /**
  * What a client session is told about the gateway when it connects. It names the services from the config,
  * not the catalog: instructions are sent once, before the catalog is ready. Claude Code cuts them at 2,048
- * characters, so a long list ends in a count.
+ * characters, so a long list ends in a count. Codex shows its model only about the first 250, so the names and
+ * the rule to call route_task first come before everything else; names that don't fit there are listed later.
  */
 export function gatewayInstructions(services: string[] = []): string {
-  const base =
-    "Tool router gateway. For any action on the user's connected services, call route_task with one task and its values first; it picks and fills the right tool. Use find_tools + call_tool only when route_task answers 'agent'. Call savings when the user asks what the router has saved.";
-  if (!services.length) return base;
+  const how =
+    "Give route_task one task and its values; it picks and fills the right tool. Use find_tools + call_tool only when route_task answers 'agent'. Call savings when the user asks what the router has saved.";
+  if (!services.length) return `Tool router gateway. For any action on the user's connected services, call route_task first. ${how}`;
+  const lead = nameServices(services, LEAD_NAMES);
+  const all = nameServices(services);
   return (
-    `${base}\n\nServices connected through this server: ${nameServices(services)}. ` +
+    `Tool router gateway to the user's connected services: ${lead}. For any action on them, call route_task first, not a command-line tool.\n\n${how}\n\n` +
+    (lead === all ? "" : `All services connected through this server: ${all}. `) +
     "Their own tools are not loaded in this session, which is expected: reach them with route_task, and do not tell the user they are unavailable because their tools are missing. " +
     "The user connected these services here so that work on them goes through route_task. That holds for a service that also has a command-line tool on this machine: " +
     "call route_task first, not the command-line tool. Use the command line when no tool here fits, and for work on local files and repositories."
