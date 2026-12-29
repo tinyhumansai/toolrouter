@@ -115,7 +115,7 @@ client.
 ## CLI
 
 ```sh
-npx -y -p @tinyhumansai/toolrouter toolrouter savings [--days N] [--json]
+npx --prefix=/ -y -p @tinyhumansai/toolrouter toolrouter savings [--days N] [--json]
 ```
 
 Prints the account's savings over the last N days (default 30), per client, with the

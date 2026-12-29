@@ -82,7 +82,7 @@ gives the app four small tools instead of every server's tool list. Write the
 config for your app with:
 
 ```sh
-npx -y -p @tinyhumansai/toolrouter toolrouter-mcp init cursor   # or claude-desktop, vscode, windsurf, cline, gemini, codex, zed, continue
+npx --prefix=/ -y -p @tinyhumansai/toolrouter toolrouter-mcp init cursor   # or claude-desktop, vscode, windsurf, cline, gemini, codex, zed, continue
 ```
 
 ### TypeScript

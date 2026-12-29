@@ -21,7 +21,7 @@ steps, the savings line and what was tested. Real plugin formats are under [`../
 | n8n | [`n8n`](n8n) | workflow (HTTP API) or MCP bridge |
 | Zapier | [`zapier`](zapier) | Code step (HTTP API) |
 
-`npx -p @tinyhumansai/toolrouter toolrouter-mcp init <app>` writes the entry into the app's config (dry run unless `--yes`).
+`npx --prefix=/ -p @tinyhumansai/toolrouter toolrouter-mcp init <app>` writes the entry into the app's config (dry run unless `--yes`).
 
 ## Tests
 
