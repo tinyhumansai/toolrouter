@@ -36,7 +36,7 @@ describe("Claude Code's saved sign-ins", () => {
 describe("takeover with a saved sign-in", () => {
   function setup() {
     const dir = mkdtempSync(join(tmpdir(), "tr-logins-"));
-    const paths = { claudeJson: join(dir, "claude.json"), gatewayConfig: join(dir, "config.json"), backup: join(dir, "takeover.json") };
+    const paths = { claudeJson: join(dir, "claude.json"), gatewayConfig: join(dir, "config.json"), backup: join(dir, "takeover.json"), settings: join(dir, "settings.json") };
     writeFileSync(paths.claudeJson, JSON.stringify({ mcpServers: { ex: { type: "http", url: URL_ } } }));
     return { dir, paths, auth: join(dir, "auth"), items: plan({ paths, project: dir }) };
   }
@@ -148,7 +148,7 @@ describe("restore gives the sign-in back", () => {
   it("leaves no copy behind the gateway, and says when a new sign-in is needed", async () => {
     for (const ok of [true, false]) {
       const dir = mkdtempSync(join(tmpdir(), "tr-back-"));
-      const paths = { claudeJson: join(dir, "claude.json"), gatewayConfig: join(dir, "config.json"), backup: join(dir, "takeover.json") };
+      const paths = { claudeJson: join(dir, "claude.json"), gatewayConfig: join(dir, "config.json"), backup: join(dir, "takeover.json"), settings: join(dir, "settings.json") };
       writeFileSync(paths.claudeJson, JSON.stringify({ mcpServers: { ex: { type: "http", url: URL_ } } }));
       const logins: LoginFinder = (n, u) => findLogin(creds({}), n, u, NOW);
       await takeover(await probe(plan({ paths, project: dir }), { logins }), paths, async () => {}, logins, dir);

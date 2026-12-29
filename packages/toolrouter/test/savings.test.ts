@@ -1,5 +1,6 @@
+import { ActivityReporter } from "../src/mcp/activity.js";
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { RouterSession, ToolRouter, ToolRouterError } from "../src/client.js";
 import {
   addDecision,
@@ -16,7 +17,7 @@ import {
   toolDefinitionTokens,
 } from "../src/savings.js";
 import { buildCatalog } from "../src/mcp/catalog.js";
-import { createGatewayServer, frontierFromEnv, gatewayBaseline } from "../src/mcp/server.js";
+import { createGatewayServer, frontierFromEnv, gatewayBaseline, searchBaseline, toolSearchOf } from "../src/mcp/server.js";
 import { VERSION } from "../src/version.js";
 import { clientFor, demoServer, fakeFetch, type Call } from "./fakes.js";
 
@@ -230,7 +231,8 @@ describe("toolrouter savings args", () => {
 });
 
 describe("gateway savings", () => {
-  async function gateway(route: (c: Call) => object, savingsAnswer: (c: Call) => { status?: number; body?: unknown } | undefined = () => undefined) {
+  afterEach(() => vi.unstubAllEnvs());
+  async function gateway(route: (c: Call) => object, savingsAnswer: (c: Call) => { status?: number; body?: unknown } | undefined = () => undefined, activity: (c: Call) => { status?: number; body?: unknown } | undefined = () => undefined) {
     const demo = await demoServer();
     const catalog = await buildCatalog(
       { mcpServers: { gh: { command: "unused" } }, tools: [{ name: "crm_find", description: "Find a CRM contact" }] },
@@ -240,6 +242,8 @@ describe("gateway savings", () => {
       if (c.path === "/v1/sessions") return { status: 201, body: { session_id: "ses_1" } };
       if (c.path === "/v1/sessions/ses_1/route") return { body: { confidence: 0.9, backend: "decider", route_id: "rt", ...route(c) } };
       if (c.path === "/v1/savings") return savingsAnswer(c);
+      if (c.path === "/v1/activity") return activity(c);
+      if (c.path.endsWith("/shortlist")) return { body: { session_id: "ses_1", tools: [{ name: "gh_create_issue", score: 1 }] } };
     });
     const router = new ToolRouter({ baseUrl: "http://r", client: "claude-code", fetch: f.fetch });
     const server = createGatewayServer({ catalog, router, now: () => "2026-12-20T10:00:00Z", frontier: { model: "claude-sonnet-4-5", inputUsdPerMtok: 3 } });
@@ -248,7 +252,8 @@ describe("gateway savings", () => {
     return { call, client, catalog, f };
   }
 
-  it("estimates the hidden downstream tools and the gateway's own tools", async () => {
+  it("counts every hidden definition for an app that loads them all", async () => {
+    vi.stubEnv("TOOLROUTER_TOOL_LOADING", "all");
     const g = await gateway(() => ({ decision: "call", tool: "gh_list_issues", args: { repo: "a/b" }, kind: "read" }));
     const listed = (await g.client.listTools()).tools;
     const hidden = g.catalog.entries.filter((e) => e.client).map((e) => ({ name: e.tool.name, description: e.tool.description, inputSchema: e.tool.parameters }));
@@ -265,6 +270,56 @@ describe("gateway savings", () => {
     const routed = g.f.calls.find((c) => c.path.endsWith("/route"))!;
     expect(routed.body.baseline).toEqual(b);
     expect(routed.headers["x-toolrouter-client"]).toBe(`claude-code/${VERSION}`);
+  });
+
+  it("counts for Claude Code what it reads without the router: names, instructions and always-loaded tools, not every definition", async () => {
+    const big = "x".repeat(26_000);
+    const catalogOf = (alwaysLoad: boolean, instructions?: string) =>
+      buildCatalog({ mcpServers: { a: { command: "x" } } }, async () => ({
+        listTools: async () => ({
+          tools: Array.from({ length: 21 }, (_, i) => ({
+            name: `t${i}`,
+            description: i === 0 ? big : "short",
+            inputSchema: { type: "object" },
+            ...(alwaysLoad && i === 0 ? { _meta: { "anthropic/alwaysLoad": true } } : {}),
+          })),
+        }),
+        callTool: async () => ({}),
+        getInstructions: () => instructions,
+      }));
+    const claude = (cat: Awaited<ReturnType<typeof catalogOf>>, frontier = {}) => searchBaseline(cat, toolSearchOf("claude-code", {})!, [], frontier);
+    const base = claude(await catalogOf(false));
+    expect(base.context_tokens!).toBeLessThan(300); // the big definition is deferred, and not the median one
+    expect(base).toMatchObject({ frontier_reads: 2, input_usd_per_mtok: 0.1 });
+    expect(claude(await catalogOf(false), { inputUsdPerMtok: 2 }).input_usd_per_mtok).toBe(2);
+    // Read on three calls, folded over two: the catalog keeps 16,000 characters of it, 6,150 tokens, so about 9,200.
+    expect(claude(await catalogOf(true)).context_tokens! - base.context_tokens!).toBeGreaterThan(9_000);
+    // Claude Code cuts instructions at 2,048 characters.
+    expect(Math.abs(claude(await catalogOf(false, big)).context_tokens! - base.context_tokens! - (1.5 * 2048) / 2.6)).toBeLessThan(1.5);
+  });
+
+  it("knows how each app finds tools, takes the low estimate for others, and lets the environment decide", () => {
+    expect(toolSearchOf("claude-code", {})).toMatchObject({ alwaysLoad: true, found: 1 });
+    expect(toolSearchOf("codex-mcp-client", {})).toMatchObject({ names: false, found: 8 });
+    expect(toolSearchOf("some-app", {})).toEqual(toolSearchOf(undefined, {}));
+    expect(toolSearchOf("claude-code", { ENABLE_TOOL_SEARCH: "false" })).toBeUndefined();
+    expect(toolSearchOf("codex-mcp-client", { ENABLE_TOOL_SEARCH: "false" })).toBeDefined(); // Claude Code's switch only
+    expect(toolSearchOf("some-app", { TOOLROUTER_TOOL_LOADING: "all" })).toBeUndefined();
+    expect(toolSearchOf("claude-code", { TOOLROUTER_TOOL_LOADING: "search", ENABLE_TOOL_SEARCH: "false" })).toBeDefined();
+  });
+
+  it("counts for Codex the server notes and the eight definitions a lookup returns, on both sides", async () => {
+    const catalog = await buildCatalog({ mcpServers: { a: { command: "x" } } }, async () => ({
+      listTools: async () => ({ tools: Array.from({ length: 20 }, (_, i) => ({ name: `t${i}`, description: "d".repeat(4000), inputSchema: { type: "object" } })) }),
+      callTool: async () => ({}),
+      getInstructions: () => "n".repeat(5000),
+    }));
+    const b = searchBaseline(catalog, toolSearchOf("codex-mcp-client", {})!);
+    // Three calls with 250 characters of the note, two with eight definitions of about 4,060, over two reads and 4 characters a token.
+    expect(Math.abs(b.context_tokens! - (3 * 250 + 2 * 8 * 4060) / 8)).toBeLessThan(40);
+    const other = searchBaseline(catalog, toolSearchOf("some-app", {})!);
+    expect(other.context_tokens!).toBeLessThan(b.context_tokens! / 6); // one definition per lookup
+    expect(other.replacement_tokens!).toBeLessThan(b.replacement_tokens!);
   });
 
   it("appends the savings line to a route_task answer", async () => {
@@ -288,6 +343,65 @@ describe("gateway savings", () => {
     expect(r.content[0].text).toContain("Last 7 days");
     expect(r.content[0].text).toContain("https://toolrouter.tinyhumans.ai/docs/Savings");
     expect(r.structuredContent).toMatchObject({ days: 7, session: { routes: 1, tokens_saved: 34_648 }, account: { total: { routes: 40 } } });
+  });
+
+  it("the savings tool says how this session's tool runs came about", async () => {
+    const g = await gateway((c) =>
+      c.body.task === "write" ? { decision: "call", tool: "gh_create_issue", args: { repo: "a/b", title: "t" }, kind: "write" } : { decision: "call", tool: "gh_list_issues", args: { repo: "a/b" }, kind: "read" },
+    );
+    await g.call("route_task", { task: "read" });
+    await g.call("route_task", { task: "write" });
+    await g.call("call_tool", { name: "gh_create_issue", arguments: { title: "t", repo: "a/b" } });
+    const r = await g.call("savings", {});
+    expect(r.structuredContent.runs).toMatchObject({ tools_run: 2, failed: 0, by_source: { route: 2 }, changed_values: 0, proposed_not_run: 0 });
+    expect(r.content[0].text).toContain("Tools run: 2 (2 routed).");
+  });
+
+  it("reports searches and tool runs to the account, and adds a search's savings to the session", async () => {
+    const reports: any[] = [];
+    const g = await gateway(
+      () => ({ decision: "call", tool: "gh_list_issues", args: { repo: "a/b" }, kind: "read" }),
+      undefined,
+      (c) => {
+        reports.push(c.body);
+        return { body: { savings: (c.body.searches ?? []).map(() => savings(900, 0.0027)) } };
+      },
+    );
+    await g.call("route_task", { task: "read" });
+    const found = await g.call("find_tools", { query: "issues" });
+    await g.call("find_tools", { query: "issues again" });
+    await g.call("call_tool", { name: "gh_create_issue", arguments: { title: "secret", repo: "a/b" } });
+    const r = await g.call("savings", {});
+    expect(reports.flatMap((b) => b.runs)).toEqual([{ source: "route", ok: true }, { source: "search", ok: true }]);
+    const b = searchBaseline(g.catalog, toolSearchOf("test")!, [], { model: "claude-sonnet-4-5", inputUsdPerMtok: 3 });
+    const searches = reports.flatMap((x) => x.searches);
+    expect(searches).toEqual([
+      { baseline: b, answer_tokens: Math.round(found.content[0].text.length / 4) },
+      { baseline: b, answer_tokens: expect.any(Number), after: "search" },
+    ]);
+    expect(JSON.stringify(reports)).not.toMatch(/secret|gh_/); // no values and no tool names
+    expect(r.structuredContent.session).toMatchObject({ routes: 1, searches: 2, tokens_saved: 1800 });
+    expect(r.content[0].text).toContain("and 2 find_tools searches");
+  });
+
+  it("keeps a report the router could not take, and stops on a router without the endpoint", async () => {
+    const seen: any[] = [];
+    let fail: ToolRouterError | undefined = new ToolRouterError("down", 503, "unavailable");
+    const reporter = new ActivityReporter({ activity: async (r) => (seen.push(r), fail ? Promise.reject(fail) : []) });
+    reporter.run({ source: "route", ok: true });
+    await reporter.flush();
+    fail = undefined;
+    reporter.run({ source: "repeat", ok: false });
+    await reporter.flush();
+    expect(seen.at(-1).runs).toEqual([{ source: "route", ok: true }, { source: "repeat", ok: false }]);
+    fail = new ToolRouterError("late", 0, "timeout");
+    reporter.run({ source: "direct", ok: true });
+    await reporter.flush();
+    await reporter.flush();
+    expect(seen).toHaveLength(3); // it may have been counted, so not again
+    fail = new ToolRouterError("no", 404, "not_found");
+    for (let i = 0; i < 3; i++) (reporter.run({ source: "direct", ok: true }), await reporter.flush());
+    expect(seen).toHaveLength(4);
   });
 
   it("the savings tool degrades when the router has no /savings", async () => {

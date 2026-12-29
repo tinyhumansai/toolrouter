@@ -21,7 +21,8 @@ runs the servers. `/toolrouter:restore` undoes it.
    - other servers that need an OAuth sign-in move too, but the user must sign
      in to each once afterwards (`login`);
    - unreachable servers, and ones whose command is not installed, stay; claude.ai connectors and other plugins' servers
-     are never touched.
+     never move. One for the same address as a moved server is hidden in Claude
+     Code (`deniedMcpServers` in `~/.claude/settings.json`) until restore.
 
 2. **Confirm.** Ask whether to move all `move` servers, only some
    (`--only a,b`), or none of the OAuth ones (drop `--with-oauth`). Do not

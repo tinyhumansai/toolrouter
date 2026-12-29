@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ToolRouter } from "../src/client.js";
 import { buildCatalog, expandEnv, toolName } from "../src/mcp/catalog.js";
-import { createGatewayServer, localNow } from "../src/mcp/server.js";
+import { createGatewayServer, gatewayInstructions, localNow } from "../src/mcp/server.js";
 import { clientFor, demoServer, fakeFetch, type Call } from "./fakes.js";
 
 const NOW = "2026-12-19T10:00:00+05:30";
@@ -67,6 +67,42 @@ describe("gateway server", () => {
     expect(tools.map((t) => t.name)).toEqual(["route_task", "find_tools", "call_tool", "savings"]);
     // Hosts that defer MCP tools behind a tool search load the routing tools up front.
     expect(tools.filter((t) => t.name !== "savings").every((t) => t._meta?.["anthropic/alwaysLoad"] === true)).toBe(true);
+  });
+
+  it("names the configured services to every client that connects, before the catalog is ready", async () => {
+    const server = createGatewayServer({ catalog: new Promise(() => {}), router: new ToolRouter({ baseUrl: "http://r" }), services: ["github", "notion"] });
+    const client = await clientFor(server);
+    const said = client.getInstructions();
+    expect(said).toContain("the user's connected services: github, notion.");
+    expect(gatewayInstructions([])).not.toContain("command-line");
+    // Nor does tools/list wait for it: this catalog never comes.
+    const tools = (await client.listTools(undefined, { timeout: 1000 })).tools;
+    expect(tools.find((t) => t.name === "route_task")?.description).toContain("Connected services: github, notion.");
+  });
+
+  it("asks for route_task before a service's command-line client, which Claude Code's own prompt prefers for GitHub", () => {
+    expect(gatewayInstructions(["github"])).toContain("call route_task first, not the command-line tool");
+    expect(gatewayInstructions([])).not.toContain("command-line tool");
+  });
+
+  it("says which services and to call route_task first within 250 characters, where Codex cuts the note", () => {
+    const many = ["github", "notion", ...Array.from({ length: 1000 }, (_, i) => `service-number-${i}`)];
+    for (const services of [["github", "notion"], many]) {
+      const start = gatewayInstructions(services).slice(0, 250);
+      expect(start).toContain("github, notion");
+      expect(start).toContain("call route_task first, not a command-line tool.");
+    }
+    // Names left out of the start are listed further down, once.
+    expect(gatewayInstructions(many)).toContain("service-number-20,");
+    expect(gatewayInstructions(["github", "notion"]).match(/notion/g)).toHaveLength(1);
+  });
+
+  it("keeps the instructions under Claude Code's limit with a thousand services", () => {
+    const names = Array.from({ length: 1000 }, (_, i) => `service-number-${i}`);
+    const said = gatewayInstructions(names);
+    expect(said.length).toBeLessThan(2048);
+    expect(said).toMatch(/service-number-0, .* and \d+ more \(find_tools searches them\)/);
+    expect(gatewayInstructions(["x".repeat(3000)]).length).toBeLessThan(2048);
   });
 
   it("registers the catalog once and runs a routed read on its server", async () => {

@@ -26,6 +26,8 @@ import { formatSavingsReport, formatSessionSavings, parseDays, SAVINGS_METHOD_UR
 import type { Baseline, SavingsReport, Scope } from "../types.js";
 import type { Catalog } from "./catalog.js";
 import { rankTools } from "./rank.js";
+import { ActivityReporter } from "./activity.js";
+import { formatRuns, RunLog } from "./runs.js";
 
 export { VERSION } from "../version.js";
 import { VERSION } from "../version.js";
@@ -39,9 +41,16 @@ export interface GatewayOptions {
   /** Which routed calls run without confirmation. Default `reads`. */
   execute?: ExecutePolicy;
   scope?: Scope;
+  /**
+   * The servers in the gateway's config, named in the instructions every new client session gets. With them,
+   * tools/list answers at once: a client that starts before every server is up would otherwise see no router.
+   */
+  services?: string[];
+  /** Sends tool runs and searches to the account's counts. Default: a new one; pass your own to flush it on exit. */
+  activity?: ActivityReporter;
   /** Local time for "tomorrow" and the like. Default: the machine's clock and offset. */
   now?: () => string;
-  /** How long tools/list waits for the catalog to name the services. Default 15 s. */
+  /** Without `services`: how long tools/list waits for the catalog to name them. Default 15 s. */
   listWaitMs?: number;
   /** The caller's frontier model, for the savings baseline. Default: `frontierFromEnv()`. */
   frontier?: FrontierOptions;
@@ -68,7 +77,7 @@ export function frontierFromEnv(env: NodeJS.ProcessEnv = process.env): FrontierO
 }
 
 /**
- * The savings baseline for a catalog: `context_tokens` over the downstream tools the gateway runs
+ * The savings baseline for an app that loads every definition: `context_tokens` over the downstream tools the gateway runs
  * (hidden from the model; config-only tools stay with the host, so they do not count),
  * `replacement_tokens` over the gateway's own listed tools.
  */
@@ -83,10 +92,121 @@ export function gatewayBaseline(cat: Catalog, frontier: FrontierOptions = {}): B
   };
 }
 
+/**
+ * How an app that does not load every tool finds one: it lists little up front, looks the tool up, and only then
+ * reads its definition. Checked 2026-12-28.
+ */
+export interface ToolSearch {
+  /** Tool names are listed up front. */
+  names: boolean;
+  /** Characters kept of each server's instructions. */
+  instructionsMax: number;
+  /** Full definitions one lookup returns. */
+  found: number;
+  /** The gateway's tools marked always-load are in the prompt, so no lookup is needed for them. */
+  alwaysLoad: boolean;
+  charsPerToken: number;
+}
+
+const TOOL_SEARCH: Record<string, ToolSearch> = {
+  // Characters per token measured on names, instructions and definitions with Sonnet 5.6.
+  "claude-code": { names: true, instructionsMax: 2048, found: 1, alwaysLoad: true, charsPerToken: 2.6 },
+  // Read from the requests of Codex 0.142.5 and 0.180.0. The newer one cuts instructions to about 250 characters.
+  "codex-mcp-client": { names: false, instructionsMax: 250, found: 8, alwaysLoad: false, charsPerToken: 4 },
+};
+/** Any other app: tool names up front and one definition per lookup, as Cursor describes it. The lowest estimate. */
+const OTHER_TOOL_SEARCH: ToolSearch = { names: true, instructionsMax: 0, found: 1, alwaysLoad: false, charsPerToken: 4 };
+
+/** Sonnet's cached input price, USD per million tokens: what most of a session's reads of its opening cost. */
+const CACHED_USD_PER_MTOK = 0.1;
+
+/**
+ * How the connected app finds tools, by the name it gives when it connects; undefined when it loads every
+ * definition. No app says which it does, so `TOOLROUTER_TOOL_LOADING` (`all` or `search`) settles it.
+ */
+export function toolSearchOf(app: string | undefined, env: NodeJS.ProcessEnv = process.env): ToolSearch | undefined {
+  const loading = env.TOOLROUTER_TOOL_LOADING?.trim().toLowerCase();
+  if (loading === "all") return undefined;
+  // Claude Code's own switch.
+  if (loading !== "search" && app === "claude-code" && env.ENABLE_TOOL_SEARCH === "false") return undefined;
+  return TOOL_SEARCH[app ?? ""] ?? OTHER_TOOL_SEARCH;
+}
+
+/**
+ * The savings baseline for an app that looks tools up. With the servers connected directly a task takes three calls
+ * (search, call, answer). Each reads what is listed up front; the last two also read the definitions the lookup
+ * returned (each taken as the catalog's median one). With the router it takes two calls when the gateway's tools are
+ * always loaded, else the same three. The API has one number of reads, so both sides are folded over two. Left out,
+ * so the estimate is low: that a skipped call also saves reading the conversation again, whose length the gateway
+ * cannot see.
+ */
+export function searchBaseline(cat: Catalog, app: ToolSearch, services: string[] = [], frontier: FrontierOptions = {}): Baseline {
+  const definition = (e: { name: string; description?: string; inputSchema?: unknown }) =>
+    JSON.stringify({ name: e.name, description: e.description ?? "", inputSchema: e.inputSchema ?? { type: "object" } }).length;
+  const median = (sizes: number[]) => [...sizes].sort((a, b) => a - b)[Math.floor(sizes.length / 2)] ?? 0;
+  const nameSize = (name: string) => (app.names ? name.length + 1 : 0);
+
+  const direct = cat.entries
+    .filter((e) => e.client)
+    .map((e) => ({ loaded: app.alwaysLoad && e.alwaysLoad, chars: definition({ ...e.tool, inputSchema: e.tool.parameters }), name: nameSize(`mcp__${e.server}__${e.remoteName}`) }));
+  const deferred = direct.filter((t) => !t.loaded).map((t) => t.chars);
+  const directEach =
+    cat.instructions.reduce((n, s) => n + Math.min(s.length, app.instructionsMax), 0) + direct.reduce((n, t) => n + (t.loaded ? t.chars : t.name), 0);
+  const directTotal = 3 * directEach + 2 * Math.min(app.found, deferred.length) * median(deferred);
+
+  const listed = services.length ? listedTools(undefined, services) : TOOLS;
+  const ours = TOOLS.map((t) => ({ loaded: app.alwaysLoad && "_meta" in t, chars: definition(listed.find((l) => l.name === t.name)!), name: nameSize(`mcp__toolrouter__${t.name}`) }));
+  const ourEach = Math.min(gatewayInstructions(services).length, app.instructionsMax) + ours.reduce((n, t) => n + (t.loaded ? t.chars : t.name), 0);
+  // A lookup that returns several finds all of ours; one that returns one finds route_task.
+  const ourFound = app.found >= ours.length ? ours.reduce((n, t) => n + t.chars, 0) : ours.find((_, i) => TOOLS[i]!.name === "route_task")!.chars;
+  const ourTotal = app.alwaysLoad ? 2 * ourEach : 3 * ourEach + 2 * ourFound;
+
+  const perRead = (chars: number) => Math.round(chars / 2 / app.charsPerToken);
+  return {
+    context_tokens: perRead(directTotal),
+    replacement_tokens: perRead(ourTotal),
+    frontier_reads: 2,
+    input_usd_per_mtok: frontier.inputUsdPerMtok ?? CACHED_USD_PER_MTOK,
+    ...(frontier.model ? { frontier_model: frontier.model } : {}),
+  };
+}
+
 /** "Connected services: github (26 tools), linear (31 tools)." or "" when there are none. */
 export function servicesLine(cat: Catalog): string {
   const parts = Object.entries(cat.summary()).map(([s, n]) => `${s === "host" ? "host tools" : s} (${n} tool${n === 1 ? "" : "s"})`);
   return parts.length ? `Connected services: ${parts.join(", ")}.` : "";
+}
+
+/** "github, notion", cut to a count when the names take more than `room` characters. */
+function nameServices(services: string[], room = 1000): string {
+  let shown = 0;
+  for (let length = 0; shown < services.length && (length += services[shown]!.length + 2) <= room; ) shown++;
+  const more = services.length - shown;
+  return `${services.slice(0, shown).join(", ")}${more ? `${shown ? " and " : ""}${more} more (find_tools searches them)` : ""}`;
+}
+
+/** Room for names in the note's first sentences, so that those stay under 250 characters. */
+const LEAD_NAMES = 80;
+
+/**
+ * What a client session is told about the gateway when it connects. It names the services from the config,
+ * not the catalog: instructions are sent once, before the catalog is ready. Claude Code cuts them at 2,048
+ * characters, so a long list ends in a count. Codex shows its model only about the first 250, so the names and
+ * the rule to call route_task first come before everything else; names that don't fit there are listed later.
+ */
+export function gatewayInstructions(services: string[] = []): string {
+  const how =
+    "Give route_task one task and its values; it picks and fills the right tool. Use find_tools + call_tool only when route_task answers 'agent'. Call savings when the user asks what the router has saved.";
+  if (!services.length) return `Tool router gateway. For any action on the user's connected services, call route_task first. ${how}`;
+  const lead = nameServices(services, LEAD_NAMES);
+  const all = nameServices(services);
+  return (
+    `Tool router gateway to the user's connected services: ${lead}. For any action on them, call route_task first, not a command-line tool.\n\n${how}\n\n` +
+    (lead === all ? "" : `All services connected through this server: ${all}. `) +
+    "Their own tools are not loaded in this session, which is expected: reach them with route_task, and do not tell the user they are unavailable because their tools are missing. " +
+    "The user connected these services here so that work on them goes through route_task. That holds for a service that also has a command-line tool on this machine: " +
+    "call route_task first, not the command-line tool. Use the command line when no tool here fits, and for work on local files and repositories."
+  );
 }
 
 /**
@@ -161,8 +281,8 @@ const TOOLS = [
 ];
 
 /** The tools as tools/list shows them: route_task names the connected services once the catalog is known. */
-function listedTools(cat?: Catalog) {
-  const services = cat ? servicesLine(cat) : "";
+function listedTools(cat?: Catalog, configured: string[] = []) {
+  const services = cat ? servicesLine(cat) : configured.length ? `Connected services: ${nameServices(configured)}.` : "";
   if (!services) return TOOLS;
   return TOOLS.map((t) => (t.name === "route_task" ? { ...t, description: `${t.description}\n\n${services}` } : t));
 }
@@ -182,21 +302,28 @@ export function createGatewayServer(opts: GatewayOptions): Server {
   let session: Promise<RouterSession | undefined> | undefined;
   const getSession = () =>
     (session ??= catalog.then((c) => (c.tools.length ? new RouterSession(opts.router, c.tools, { metadata: { client: "toolrouter-mcp" } }) : undefined)));
+  const activity = opts.activity ?? new ActivityReporter(opts.router);
+  const runs = new RunLog((r) => activity.run({ source: r.source, ok: r.ok, ...(r.changed_values ? { changed_values: true } : {}) }));
   const now = opts.now ?? localNow;
   const frontier = opts.frontier ?? frontierFromEnv();
+  const toolSearch = () => toolSearchOf(server.getClientVersion()?.name);
   let baseline: Baseline | undefined;
+  const baselineOf = (cat: Catalog) => {
+    const app = toolSearch();
+    return (baseline ??= app ? searchBaseline(cat, app, opts.services, frontier) : gatewayBaseline(cat, frontier));
+  };
 
   const server = new Server(
     { name: "toolrouter", version: VERSION },
     {
       capabilities: { tools: {} },
-      instructions:
-        "Tool router gateway. For any action on the user's connected services, call route_task with one task and its values first; it picks and fills the right tool. Use find_tools + call_tool only when route_task answers 'agent'. Call savings when the user asks what the router has saved.",
+      instructions: gatewayInstructions(opts.services),
     },
   );
 
-  // route_task names the services behind it, once the catalog is ready (or after a short wait).
+  // route_task names the services behind it: from the config, else once the catalog is ready (or after a short wait).
   server.setRequestHandler(ListToolsRequestSchema, async () => {
+    if (opts.services?.length) return { tools: listedTools(undefined, opts.services) };
     const cat = await Promise.race([catalog, new Promise<undefined>((r) => setTimeout(() => r(undefined), opts.listWaitMs ?? 15_000).unref())]).catch(() => undefined);
     return { tools: listedTools(cat) };
   });
@@ -204,7 +331,10 @@ export function createGatewayServer(opts: GatewayOptions): Server {
   server.setRequestHandler(CallToolRequestSchema, async (req): Promise<ToolResult> => {
     const args = (req.params.arguments ?? {}) as Record<string, unknown>;
     try {
-      if (req.params.name === "savings") return await savingsAnswer(opts.router, args.days);
+      if (req.params.name === "savings") {
+        await activity.flush(); // so that the figures have everything up to now
+        return await savingsAnswer(opts.router, args.days, runs);
+      }
       const cat = await catalog;
       switch (req.params.name) {
         case "route_task": {
@@ -212,13 +342,13 @@ export function createGatewayServer(opts: GatewayOptions): Server {
           if (!task) return text("route_task needs a task.", true);
           const s = await getSession();
           if (!s) return text(noTools(cat), true);
-          baseline ??= gatewayBaseline(cat, frontier);
-          const decision = await s.route({ task, values: labelled(args.values), context: str(args.context) || undefined, now: now(), scope: opts.scope, baseline });
+          const decision = await s.route({ task, values: labelled(args.values), context: str(args.context) || undefined, now: now(), scope: opts.scope, baseline: baselineOf(cat) });
           const outcome = await act(decision, {
             policy: opts.execute ?? "reads",
             canExecute: (name) => !!cat.get(name)?.client,
             execute: (name, a) => callCatalog(cat, name, a),
           });
+          runs.routed(outcome);
           return withSavingsLine(describe(outcome, cat), savingsLine(decision));
         }
         case "find_tools": {
@@ -230,11 +360,15 @@ export function createGatewayServer(opts: GatewayOptions): Server {
           const names = opts.router.hasShortlist
             ? (await (await getSession())!.shortlist({ task: query, k, scope: opts.scope })).tools.map((t) => t.name)
             : rankTools(cat.tools, query, k).map((r) => r.tool.name);
+          const after = runs.found(names);
           const tools = names.map((name) => {
             const e = cat.get(name);
             return { name, description: e?.tool.description, kind: e?.tool.kind, runnable: !!e?.client, input_schema: e?.tool.parameters };
           });
-          return text(JSON.stringify({ tools }, null, 2));
+          const answer = JSON.stringify({ tools });
+          const answer_tokens = Math.round(answer.length / (toolSearch()?.charsPerToken ?? 4));
+          activity.search({ baseline: baselineOf(cat), answer_tokens, ...(after ? { after } : {}) });
+          return text(answer);
         }
         case "call_tool": {
           const name = str(args.name);
@@ -242,7 +376,14 @@ export function createGatewayServer(opts: GatewayOptions): Server {
           if (!e) return text(`Unknown tool "${name}". Use find_tools to see the tool names.`, true);
           if (!e.client) return text(`"${name}" is routable but not runnable here: the host has to run it.`, true);
           const a = args.arguments && typeof args.arguments === "object" ? (args.arguments as Record<string, unknown>) : {};
-          return (await e.client.callTool({ name: e.remoteName!, arguments: a })) as ToolResult;
+          let ok = false;
+          try {
+            const result = (await e.client.callTool({ name: e.remoteName!, arguments: a })) as ToolResult;
+            ok = !result.isError;
+            return result;
+          } finally {
+            runs.called(name, a, ok);
+          }
         }
         default:
           return text(`Unknown tool "${req.params.name}".`, true);
@@ -262,7 +403,7 @@ function withSavingsLine(r: ToolResult, line: string): ToolResult {
 }
 
 /** The `savings` tool: this process's tally plus the account's report, as text and structured content. */
-async function savingsAnswer(router: ToolRouter, rawDays: unknown): Promise<ToolResult> {
+async function savingsAnswer(router: ToolRouter, rawDays: unknown, log: RunLog): Promise<ToolResult> {
   const days = rawDays === undefined || rawDays === null || rawDays === "" ? 30 : parseDays(rawDays);
   const session = router.savings();
   let report: SavingsReport | undefined;
@@ -276,10 +417,11 @@ async function savingsAnswer(router: ToolRouter, rawDays: unknown): Promise<Tool
         ? "Account savings: not available on this router."
         : `Account savings: unavailable (${errorText(err, router)}).`;
   }
-  const lines = [formatSessionSavings(session), account, `Estimates; method: ${SAVINGS_METHOD_URL}`];
+  const runs = log.summary();
+  const lines = [formatSessionSavings(session), formatRuns(runs), account, `Estimates; method: ${SAVINGS_METHOD_URL}`];
   return {
     content: [{ type: "text", text: lines.join("\n") }],
-    structuredContent: { session, days, ...(report ? { account: report } : {}), method: SAVINGS_METHOD_URL },
+    structuredContent: { session, runs, days, ...(report ? { account: report } : {}), method: SAVINGS_METHOD_URL },
   };
 }
 
@@ -317,7 +459,7 @@ function describe(o: TaskOutcome, cat: Catalog): ToolResult {
       });
       return text(
         `agent: no single call does this${d.degraded ? " (the router was degraded)" : ""}${o.reason ? ` (${o.reason})` : ""}. ` +
-          `Work through it with call_tool; suggested tools:\n${JSON.stringify(tools, null, 2)}`,
+          `Work through it with call_tool; suggested tools:\n${JSON.stringify(tools)}`,
       );
     }
   }

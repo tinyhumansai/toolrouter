@@ -49,6 +49,7 @@ export interface GatewayConfig {
 export interface McpClientLike {
   listTools(params?: { cursor?: string }): Promise<{ tools: McpTool[]; nextCursor?: string }>;
   callTool(params: { name: string; arguments?: Record<string, unknown> }): Promise<unknown>;
+  getInstructions?(): string | undefined;
   close?(): Promise<void>;
 }
 
@@ -58,6 +59,7 @@ export interface McpTool {
   description?: string;
   inputSchema: Record<string, unknown>;
   annotations?: { title?: string; readOnlyHint?: boolean; destructiveHint?: boolean };
+  _meta?: Record<string, unknown>;
 }
 
 /** A catalog entry: the tool as the router sees it, and how to run it, if the gateway can. */
@@ -67,6 +69,8 @@ export interface CatalogEntry {
   client?: McpClientLike;
   /** The tool's name on its server. */
   remoteName?: string;
+  /** The server asks hosts that defer tools to load this one in full. */
+  alwaysLoad?: boolean;
 }
 
 export class Catalog {
@@ -74,6 +78,8 @@ export class Catalog {
   /** Servers that failed to connect, with why. */
   readonly failures: Array<{ server: string; error: string }> = [];
   private readonly clients: McpClientLike[] = [];
+  /** What each server tells a client when it connects, for the savings baseline. */
+  readonly instructions: string[] = [];
 
   get entries(): CatalogEntry[] {
     return [...this.byName.values()];
@@ -93,13 +99,15 @@ export class Catalog {
   /** Add every tool of a connected MCP server as `<server>_<tool>`. */
   async addServer(server: string, client: McpClientLike): Promise<number> {
     this.clients.push(client);
+    const said = client.getInstructions?.();
+    if (said) this.instructions.push(said);
     let cursor: string | undefined;
     let n = 0;
     do {
       const page = await client.listTools(cursor ? { cursor } : undefined);
       for (const t of page.tools) {
         const name = this.uniqueName(toolName(server, t.name));
-        this.byName.set(name, { tool: fromMcp(name, server, t), server, client, remoteName: t.name });
+        this.byName.set(name, { tool: fromMcp(name, server, t), server, client, remoteName: t.name, ...(t._meta?.["anthropic/alwaysLoad"] === true ? { alwaysLoad: true } : {}) });
         n++;
       }
       cursor = page.nextCursor;

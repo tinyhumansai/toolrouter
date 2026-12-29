@@ -99,6 +99,7 @@ await router.route(session_id, {
 
 router.savings(); // this process's routes, summed: tokens_saved, baseline_tokens, pct_saved, cost_saved_usd, net_saved_usd…
 await router.savingsReport({ days: 30 }); // the key's account, GET /savings
+await router.activity({ runs: [{ source: "route", ok: true }] }); // report tools you ran, for the dashboard
 ```
 
 `savingsLine(d)` formats one answer ("ToolRouter saved ~34.6K tokens (92%, ~$0.10
