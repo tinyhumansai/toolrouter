@@ -144,7 +144,8 @@ exported for your own reporting.
 
 Every request carries `X-ToolRouter-Client: <name>/<version>` so the account's
 savings are split per client: `sdk/0.7.0` by default, `TOOLROUTER_CLIENT` or the
-`client` option to change it.
+`client` option to change it. The gateway uses the name of the app that connected
+to it (`claude-code`, `codex`), unless `TOOLROUTER_CLIENT` is set.
 
 ```sh
 toolrouter savings              # last 30 days

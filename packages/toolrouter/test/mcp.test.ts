@@ -1,7 +1,10 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { describe, expect, it } from "vitest";
 import { ToolRouter } from "../src/client.js";
 import { buildCatalog, expandEnv, toolName } from "../src/mcp/catalog.js";
-import { createGatewayServer, gatewayInstructions, localNow } from "../src/mcp/server.js";
+import { clientNameOf, createGatewayServer, gatewayInstructions, localNow, nameClientAfterApp } from "../src/mcp/server.js";
+import { VERSION } from "../src/version.js";
 import { clientFor, demoServer, fakeFetch, type Call } from "./fakes.js";
 
 const NOW = "2026-12-19T10:00:00+05:30";
@@ -59,6 +62,29 @@ describe("gateway server", () => {
     const sent = g.f.calls.filter((c) => c.path.endsWith("/route")).map((c) => c.body);
     expect(sent.map((b) => b.values)).toEqual([values, values, undefined]);
     expect(sent[0].task).toBe("Close an issue");
+  });
+
+  it("sends the name of the app that connected with every request", async () => {
+    const demo = await demoServer();
+    const catalog = await buildCatalog({ mcpServers: { gh: { command: "unused" } } }, async () => demo.client);
+    const f = fakeFetch((c) => (c.path === "/v1/sessions" ? { status: 201, body: { session_id: "ses_1" } } : { body: { decision: "agent", route_id: "rt" } }));
+    const router = new ToolRouter({ baseUrl: "http://r", fetch: f.fetch, client: "mcp" });
+    const server = createGatewayServer({ catalog, router });
+    nameClientAfterApp(server, router);
+    const [near, far] = InMemoryTransport.createLinkedPair();
+    const app = new Client({ name: "codex-mcp-client", version: "0.180.0" });
+    await Promise.all([server.connect(far), app.connect(near)]);
+    await app.callTool({ name: "route_task", arguments: { task: "List my issues", values: {} } });
+    expect(f.calls.length).toBeGreaterThan(1);
+    expect(new Set(f.calls.map((c) => c.headers["x-toolrouter-client"]))).toEqual(new Set([`codex/${VERSION}`]));
+  });
+
+  it("turns any app name into a client name the server keeps as it is", () => {
+    expect(clientNameOf("claude-code")).toBe("claude-code");
+    expect(clientNameOf("codex-mcp-client")).toBe("codex");
+    expect(clientNameOf(" Visual Studio\nCode/1 é")).toBe("visual-studio-code-1");
+    expect(clientNameOf("x".repeat(99))).toBe("x".repeat(32));
+    for (const none of [undefined, "", "é"]) expect(clientNameOf(none)).toBe("mcp");
   });
 
   it("offers route_task, find_tools, call_tool and savings", async () => {
