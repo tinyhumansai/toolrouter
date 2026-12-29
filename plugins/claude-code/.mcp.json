@@ -7,7 +7,7 @@
         "${HOME:-.}",
         "-y",
         "-p",
-        "@tinyhumansai/toolrouter@^0.7.0",
+        "@tinyhumansai/toolrouter@^0.8.0",
         "toolrouter-mcp"
       ],
       "env": {
