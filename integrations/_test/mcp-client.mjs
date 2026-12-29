@@ -15,6 +15,10 @@ export function startMcp(command, args, env, { cwd } = {}) {
       try { const m = JSON.parse(line); pending.get(m.id)?.(m); } catch {}
     }
   });
+  // A server that never starts fails now, with its own error, instead of after the timeout.
+  child.on("exit", (code) => {
+    for (const settle of pending.values()) settle({ error: { message: `server exited (${code}): ${stderr.slice(0, 500)}` } });
+  });
   const request = (method, params, timeoutMs = 60_000) =>
     new Promise((resolve, reject) => {
       const n = ++id;

@@ -3,7 +3,7 @@
     "servers": {
       "toolrouter": {
         "command": "npx",
-        "args": ["-y", "-p", "@tinyhumansai/toolrouter@^0.8.0", "toolrouter-mcp"],
+        "args": ["--prefix=/", "-y", "-p", "@tinyhumansai/toolrouter@^0.8.0", "toolrouter-mcp"],
         "env": {
           "TOOLROUTER_API_KEY": "${TOOLROUTER_API_KEY}",
           "TOOLROUTER_CLIENT": "openclaw"

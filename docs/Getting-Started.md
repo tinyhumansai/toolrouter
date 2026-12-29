@@ -35,7 +35,7 @@ pnpm add @tinyhumansai/toolrouter   # or npm i / yarn add
 **Any MCP client**: run the gateway over your other MCP servers.
 
 ```sh
-TOOLROUTER_API_KEY=trk_… npx -y -p @tinyhumansai/toolrouter toolrouter-mcp
+TOOLROUTER_API_KEY=trk_… npx --prefix=/ -y -p @tinyhumansai/toolrouter toolrouter-mcp
 ```
 
 Other frameworks: [[Integrations]]. Plain HTTP: [[HTTP API|HTTP-API]].
@@ -47,7 +47,7 @@ page: tokens saved, cost saved (net of what the router charged) and the
 savings rate, per day and per client. Or from a shell:
 
 ```sh
-npx -y -p @tinyhumansai/toolrouter toolrouter savings --days 30
+npx --prefix=/ -y -p @tinyhumansai/toolrouter toolrouter savings --days 30
 ```
 
 All of these are estimates; [[Savings]] has the method.

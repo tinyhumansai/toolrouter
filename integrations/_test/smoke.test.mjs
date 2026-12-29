@@ -4,6 +4,8 @@
 //   set -a; . live.env; set +a; node --test integrations/_test/smoke.test.mjs
 // SMOKE_NPX=1 runs the configs' real `npx` command instead of the local build (needs @tinyhumansai/toolrouter@^0.8.0 published).
 import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -12,6 +14,9 @@ import { startMcp } from "./mcp-client.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const live = !!process.env.TOOLROUTER_API_KEY;
+// Where an app may start the gateway: a project that only allows pnpm, which plain npx refuses to run in.
+const project = mkdtempSync(join(tmpdir(), "tr-smoke-"));
+writeFileSync(join(project, "package.json"), JSON.stringify({ devEngines: { packageManager: { name: "pnpm", onFail: "error" } } }));
 const vars = { TOOLROUTER_API_KEY: process.env.TOOLROUTER_API_KEY, TOOLROUTER_URL: process.env.TOOLROUTER_URL };
 
 for (const id of Object.keys(APPS)) {
@@ -24,7 +29,7 @@ for (const id of Object.keys(APPS)) {
     });
     assert.equal(l.env.TOOLROUTER_CLIENT, APPS[id].id ?? id);
     assert.ok(l.env.TOOLROUTER_API_KEY && !l.env.TOOLROUTER_API_KEY.includes("${") && !l.env.TOOLROUTER_API_KEY.includes("REPLACE"), "key resolved");
-    const c = startMcp(l.command, l.args, l.env);
+    const c = startMcp(l.command, l.args, l.env, { cwd: project });
     try {
       const init = await c.initialize();
       assert.equal(init.serverInfo.name, "toolrouter");
@@ -36,9 +41,11 @@ for (const id of Object.keys(APPS)) {
       assert.ok(!r.isError, text);
       assert.match(text, /Routed to demo_tracker_list_issues/);
       assert.match(text, /#41 \[open\] Checkout button misaligned/);
-      assert.match(text, /ToolRouter saved ~[\d.]+K? tokens \(\d+(\.\d)?%, ~\$[\d.]+ est\.\) on this task/);
-      const s = await c.callTool("savings", {});
-      assert.ok(s.structuredContent.session.routes >= 1);
+      const { session } = (await c.callTool("savings", {})).structuredContent;
+      assert.ok(session.routes >= 1);
+      // The line is there only when something was saved, which 12 small tools may not do.
+      if (session.tokens_saved > 0) assert.match(text, /ToolRouter saved ~[\d.]+K? tokens \((\d+(\.\d)?%, )?~\$[\d.]+ est\.\) on this task/);
+      else assert.doesNotMatch(text, /ToolRouter saved/);
     } finally {
       c.close();
     }

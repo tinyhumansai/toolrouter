@@ -14,7 +14,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-export const GATEWAY_ARGS = ["-y", "-p", "@tinyhumansai/toolrouter@^0.8.0", "toolrouter-mcp"];
+/**
+ * `--prefix=/` keeps npx from reading the project it starts in: npm refuses to run in one whose `devEngines` asks
+ * for pnpm. The gateway still runs in that folder. Not `-g`: it fails when the package is not in npm's cache yet.
+ */
+export const GATEWAY_ARGS = ["--prefix=/", "-y", "-p", "@tinyhumansai/toolrouter@^0.8.0", "toolrouter-mcp"];
 
 export interface InitTarget {
   /** Config file to write; undefined when the app has no file to edit (print only). */
@@ -99,7 +103,7 @@ const JSON_APPS: Record<string, JsonApp> = {
 const CODEX_BLOCK = `
 [mcp_servers.toolrouter]
 command = "npx"
-args = ["-y", "-p", "@tinyhumansai/toolrouter@^0.8.0", "toolrouter-mcp"]
+args = ["--prefix=/", "-y", "-p", "@tinyhumansai/toolrouter@^0.8.0", "toolrouter-mcp"]
 env_vars = ["TOOLROUTER_API_KEY"]
 startup_timeout_sec = 60
 tool_timeout_sec = 120

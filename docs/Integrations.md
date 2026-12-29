@@ -14,7 +14,7 @@ figures are estimates; see [[Savings]].
 
 The [[Claude Code plugin|Claude-Code-Plugin]] is a full plugin. The others run
 `toolrouter-mcp`, the MCP gateway, in front of the MCP servers you already use
-(`npx @tinyhumansai/toolrouter init <app>` writes the config).
+(`npx --prefix=/ @tinyhumansai/toolrouter init <app>` writes the config).
 
 | App | What leaves the prompt |
 |---|---|

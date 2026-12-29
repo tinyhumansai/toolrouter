@@ -226,7 +226,7 @@ $0.10, or the server's $3 with `all`) to describe your model. A `route_task` ans
 ends with `ToolRouter saved ~34.6K tokens (92%, ~$0.10 est.) on this task`.
 
 ```sh
-TOOLROUTER_API_KEY=trk_… npx -y -p @tinyhumansai/toolrouter toolrouter-mcp
+TOOLROUTER_API_KEY=trk_… npx --prefix=/ -y -p @tinyhumansai/toolrouter toolrouter-mcp
 ```
 
 `find_tools` uses the router's shortlist where the server has one, and a
